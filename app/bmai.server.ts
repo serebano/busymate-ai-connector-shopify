@@ -70,6 +70,16 @@ function shopProof(shop: string) {
 }
 
 /**
+ * The log note for a platform record call: "recorded", or why not. Carries only the
+ * MCP error message (never a request argument, header or token), cut to 200 chars.
+ */
+function recordOutcome(r: McpResult<unknown>, recorded: boolean): string {
+  if (recorded) return "recorded";
+  const why = r.ok ? "platform did not record it" : (r.error ?? "failed").slice(0, 200);
+  return "not recorded (" + why + ")";
+}
+
+/**
  * busymate-ai-src#2631 — record the shop's App Store plan on its workspace (the
  * storefront chat's Free-plan "Powered by" link follows it). The idempotent
  * provision call carries it; the platform resolves the workspace from the proven
@@ -78,7 +88,7 @@ function shopProof(shop: string) {
 export async function reportShopPlan(shop: string, plan: PlatformPlan): Promise<boolean> {
   const r = await callMcpTool<{ plan_recorded?: boolean }>("provision_partner_tenant", { partner: "shopify", shop, plan, ...proofArgs(shopProof(shop)) });
   const recorded = r.ok && r.data?.plan_recorded === true;
-  console.log(`[billing] ${shop}: plan ${plan} ${recorded ? "recorded" : `not recorded (${r.ok ? "platform did not record it" : r.error ?? "failed"})`}`);
+  console.log(`[billing] ${shop}: plan ${plan} ${recordOutcome(r, recorded)}`);
   return recorded;
 }
 
@@ -95,7 +105,8 @@ export async function reportShopLimit(shop: string, input: { reached: boolean; r
     ...proofArgs(shopProof(shop)),
   });
   const recorded = r.ok && r.data?.recorded === true;
-  console.log(`[billing] ${shop}: free limit ${input.reached ? `reached until ${input.resetsAt}` : "lifted"} ${recorded ? "recorded" : `not recorded (${r.ok ? "platform did not record it" : r.error ?? "failed"})`}`);
+  const limit = input.reached ? "reached until " + String(input.resetsAt) : "lifted";
+  console.log(`[billing] ${shop}: free limit ${limit} ${recordOutcome(r, recorded)}`);
   return recorded;
 }
 

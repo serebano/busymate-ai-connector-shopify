@@ -43,10 +43,10 @@ const REASON_CELL = {
  * checkbox, unlabeled, in the hidden bulk-actions bar; with nothing to select it
  * is removed from the tree (inventory F9). On a phone (inventory F8) the
  * conversations table drops "Started" (the transcript shows it) and lets cells
- * wrap, so Status and the link fit 390px without scrolling sideways.
+ * wrap, so Status and the link fit 390px without scrolling sideways. The CSS is a
+ * string literal at its <style> sink in ConversationsPage (never a variable), so no
+ * runtime value can reach dangerouslySetInnerHTML.
  */
-const TABLE_CSS = `.bm-readonly-table .Polaris-IndexTable__BulkActionsWrapper{display:none}
-@media (max-width:30.6em){.bm-conversations th:first-child,.bm-conversations td:first-child,.bm-conversations [data-index-table-sticky-heading]:first-child{display:none}.bm-conversations td{white-space:normal}}`;
 
 export const ErrorBoundary = AppRouteBoundary;
 
@@ -77,7 +77,8 @@ export default function ConversationsPage() {
   return (
     <Page>
       <TitleBar title="Conversations" />
-      <style dangerouslySetInnerHTML={{ __html: TABLE_CSS }} />
+      <style dangerouslySetInnerHTML={{ __html: `.bm-readonly-table .Polaris-IndexTable__BulkActionsWrapper{display:none}
+@media (max-width:30.6em){.bm-conversations th:first-child,.bm-conversations td:first-child,.bm-conversations [data-index-table-sticky-heading]:first-child{display:none}.bm-conversations td{white-space:normal}}` }} />
       <Layout>
         <Layout.Section>
           <BlockStack gap="400">

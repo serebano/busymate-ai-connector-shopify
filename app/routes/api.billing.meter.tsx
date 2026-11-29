@@ -1,6 +1,6 @@
 import type { ActionFunctionArgs } from "react-router";
-import prisma from "../db.server";
 import { meterShop } from "../lib/usageBilling";
+import { listMeterShops } from "../lib/billingState.server";
 import { BILLING_METER_HEADER, BILLING_METER_SECRET_ENV, meterRequestAuthorized } from "../lib/meterAuth.server";
 
 /**
@@ -21,23 +21,17 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   if (auth === "unconfigured") return Response.json({ ok: false, error: `${BILLING_METER_SECRET_ENV} not configured` }, { status: 503 });
   if (auth === "denied") return new Response("unauthorized", { status: 401 });
 
-  const only = new URL(request.url).searchParams.get("shop");
-  const rows = await prisma.billingState.findMany({
-    // Every installed shop: paid plans report overage; Free and "no plan selected" shops count
-    // against the Free allowance (and get the team-routing hold at it). Pending/frozen are no-ops.
-    where: only ? { shop: only } : { tenant: { inactiveAt: null } },
-    select: { shop: true },
-  });
+  const shops = await listMeterShops(new URL(request.url).searchParams.get("shop"));
   const results: Record<string, unknown> = {};
-  for (const { shop } of rows) {
+  for (const shop of shops) {
     try {
       results[shop] = await meterShop(shop);
     } catch (err) {
       results[shop] = { error: err instanceof Error ? err.message : String(err) };
     }
   }
-  console.log(`[billing] meter run shops=${rows.length}`);
-  return Response.json({ ok: true, shops: rows.length, results });
+  console.log(`[billing] meter run shops=${shops.length}`);
+  return Response.json({ ok: true, shops: shops.length, results });
 };
 
 export const loader = async () => new Response("method not allowed", { status: 405 });
