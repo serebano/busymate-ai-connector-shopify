@@ -1,6 +1,6 @@
 import { subscriptionStateFromInstallation, subscriptionStateFromPlanHandle } from "./billingSync";
 import { syncBillingState } from "./billingState.server";
-import { appGidFromEnv, fetchActiveSubscription, subscriptionStateFromPartnerApi } from "./partnerApi";
+import { appGidFromEnv, fetchActiveSubscription, subscriptionStateFromPartnerApi } from "./partnerApi.server";
 
 export type AdminGraphql = (query: string) => Promise<Response>;
 

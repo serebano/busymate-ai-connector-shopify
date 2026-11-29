@@ -1,5 +1,5 @@
 import type { LoaderFunctionArgs } from "react-router";
-import prisma from "../db.server";
+import { listOpenMeterAlerts } from "../lib/billingState.server";
 import { BILLING_METER_HEADER, meterRequestAuthorized } from "../lib/meterAuth.server";
 
 /**
@@ -9,15 +9,13 @@ import { BILLING_METER_HEADER, meterRequestAuthorized } from "../lib/meterAuth.s
  * or our reported units disagreeing with Shopify's meter for more than 2 runs); 503 otherwise,
  * and 503 when the table cannot be read. Built for the same external dead-man as /api/kb/health.
  *
- * Public body = counts only. Shop domains + alert text only for the host meter secret.
+ * AUTH: public by design for the counts (a dead-man probe carries no credential); shop
+ * domains + alert text only when the timing-safe host meter secret check passes.
  */
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const operator = meterRequestAuthorized(request.headers.get(BILLING_METER_HEADER)) === "ok";
   try {
-    const open = await prisma.billingState.findMany({
-      where: { meterAlert: { not: null }, tenant: { inactiveAt: null } },
-      select: { shop: true, meterAlert: true, meterAlertAt: true },
-    });
+    const open = await listOpenMeterAlerts();
     const ok = open.length === 0;
     return Response.json(
       { ok, checkedAt: new Date().toISOString(), openAlerts: open.length, ...(operator ? { alerts: open } : {}) },

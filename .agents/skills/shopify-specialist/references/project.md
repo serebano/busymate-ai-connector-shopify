@@ -8,7 +8,7 @@
 | Provision, branding, knowledge, connector registration, publish | `app/bmai.server.ts`, `app/lib/provision.ts`, `app/lib/mgmtArgs.ts`, `app/lib/kbTrain.ts`, `app/lib/kbSnapshot.ts` |
 | Embedded React Router 7 admin | `app/routes/app*.tsx`, `app/components/PolarisLink.tsx`, `app/components/AppRouteError.tsx`, `app/lib/clientAction.ts` |
 | Theme activation and storefront widget | `app/lib/themeEmbed.ts`, `extensions/storefront-assistant/blocks/assistant.liquid`, `extensions/storefront-assistant/assets/assistant.js` |
-| Shopify App Pricing and usage | `app/lib/plans.ts`, `app/lib/partnerApi.ts`, `app/lib/billingSync.ts`, `app/lib/billingGate.ts`, `app/lib/appEvents.ts`, `app/lib/usageBilling.ts`, `app/routes/app.billing.tsx`, `listing/pricing.json` |
+| Shopify App Pricing and usage | `app/lib/plans.ts`, `app/lib/partnerApi.server.ts`, `app/lib/billingSync.ts`, `app/lib/billingGate.ts`, `app/lib/appEvents.ts`, `app/lib/usageBilling.ts`, `app/routes/app.billing.tsx`, `listing/pricing.json` |
 | Customer identity and delegated actions | `app/routes/identity.tsx`, `app/lib/storefrontIdentity.ts`, `app/lib/identity.ts`, `app/mcp/` |
 | Compliance and uninstall | `app/routes/webhooks.compliance.tsx`, `app/routes/webhooks.app.uninstalled.tsx`, `app/lib/compliance.ts` |
 | Runtime/configuration | `shopify.app.toml`, `package.json`, `prisma/schema.prisma`, `.github/workflows/`, `SETUP.md` |

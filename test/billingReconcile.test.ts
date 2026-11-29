@@ -3,7 +3,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 const synced: Array<{ status: string; plan: string | null }> = [];
 vi.mock("../app/lib/billingState.server", () => ({ syncBillingState: async (_s: string, st: { status: string; plan: string | null }) => { synced.push(st); return true; } }));
 const partner = vi.fn();
-vi.mock("../app/lib/partnerApi", async (orig) => ({ ...(await orig<typeof import("../app/lib/partnerApi")>()), appGidFromEnv: () => "gid://shopify/App/1", fetchActiveSubscription: (...a: unknown[]) => partner(...a) }));
+vi.mock("../app/lib/partnerApi.server", async (orig) => ({ ...(await orig<typeof import("../app/lib/partnerApi.server")>()), appGidFromEnv: () => "gid://shopify/App/1", fetchActiveSubscription: (...a: unknown[]) => partner(...a) }));
 import { reconcileBilling } from "../app/lib/billingReconcile.server";
 
 const gql = (subs: unknown[]) => async () => new Response(JSON.stringify({ data: { shop: { id: "gid://shopify/Shop/9" }, currentAppInstallation: { activeSubscriptions: subs } } }));

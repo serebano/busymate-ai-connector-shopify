@@ -42,8 +42,8 @@ twice), [`2026-10-02-webhooks-proof.md`](2026-10-02-webhooks-proof.md) (webhook 
 
 | Requirement | Status | Evidence |
 |---|---|---|
-| 1.2.1 Use Shopify App Pricing or the Billing API | pass | Shopify App Pricing (enabled 2026-09-02): Billing → Shopify's hosted plan page (`app/routes/app.billing.tsx`, `app/lib/plans.ts`, `app/lib/partnerApi.ts`); no off-platform billing. Live: "Billing → hosted plan page renders Free / Starter / Growth / Scale — no 404" (`2026-10-02-audit.md`, live re-run) |
-| 1.2.2 Implement it correctly (accept / decline / reinstall) | pass | `app_subscriptions/update` sync (`app/routes/webhooks.app_subscriptions.update.tsx`, `app/lib/billingSync.ts`, `test/billingSync.test.ts`); access resolved from the real subscription (`app/lib/billingGate.ts`, `test/billingGate.test.ts`); reinstall re-reads it (`app/lib/partnerApi.ts`). Since 0.1.15 the webhook is acked 200 even when the shop's token is dead (`2026-10-02-webhooks-proof.md`) |
+| 1.2.1 Use Shopify App Pricing or the Billing API | pass | Shopify App Pricing (enabled 2026-09-02): Billing → Shopify's hosted plan page (`app/routes/app.billing.tsx`, `app/lib/plans.ts`, `app/lib/partnerApi.server.ts`); no off-platform billing. Live: "Billing → hosted plan page renders Free / Starter / Growth / Scale — no 404" (`2026-10-02-audit.md`, live re-run) |
+| 1.2.2 Implement it correctly (accept / decline / reinstall) | pass | `app_subscriptions/update` sync (`app/routes/webhooks.app_subscriptions.update.tsx`, `app/lib/billingSync.ts`, `test/billingSync.test.ts`); access resolved from the real subscription (`app/lib/billingGate.ts`, `test/billingGate.test.ts`); reinstall re-reads it (`app/lib/partnerApi.server.ts`). Since 0.1.15 the webhook is acked 200 even when the shop's token is dead (`2026-10-02-webhooks-proof.md`) |
 | 1.2.3 Allow pricing plan changes without support | pass | Billing page → change plan in-app through the hosted pricing page (`app/routes/app.billing.tsx`); plans cycled Growth → Scale → Free by the 2026-09-11 reviewer (`2026-10-02-audit.md`) |
 
 ### 1.3 Honest and transparent review practices

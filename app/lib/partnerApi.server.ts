@@ -31,25 +31,28 @@ export interface PartnerApiConfig {
   orgId: string;
   version: string;
   clientId?: string;
-  accessToken?: string;
+  /** Non-enumerable: a static Partner API client access token never serializes. */
+  readonly staticToken?: () => string;
   /** Non-enumerable: the client secret never serializes. */
   readonly secret?: () => string;
+}
+
+/** Attach a credential as a non-enumerable getter: JSON, spreads and logs of the config never carry it. */
+function withHiddenCredential(cfg: PartnerApiConfig, key: "staticToken" | "secret", value: string): PartnerApiConfig {
+  Object.defineProperty(cfg, key, { value: () => value, enumerable: false });
+  return cfg;
 }
 
 /** Read the Partner credential from env by NAME. Null when the org id or credential is absent/EMPTY. */
 export function readPartnerApiConfig(env: NodeJS.ProcessEnv = process.env): PartnerApiConfig | null {
   const orgId = (env[PARTNER_ORG_ID_ENV] ?? "").trim();
   if (!orgId) return null;
-  const accessToken = (env[PARTNER_API_ACCESS_TOKEN_ENV] ?? "").trim();
+  const staticToken = (env[PARTNER_API_ACCESS_TOKEN_ENV] ?? "").trim();
   const clientId = (env[PARTNER_API_CLIENT_ID_ENV] ?? "").trim();
   const secret = (env[PARTNER_API_CLIENT_SECRET_ENV] ?? "").trim();
   const version = (env.PARTNER_API_VERSION ?? "").trim() || PARTNER_API_VERSION;
-  if (accessToken) return { orgId, version, accessToken };
-  if (clientId && secret) {
-    const cfg = { orgId, version, clientId } as PartnerApiConfig;
-    Object.defineProperty(cfg, "secret", { value: () => secret, enumerable: false });
-    return cfg;
-  }
+  if (staticToken) return withHiddenCredential({ orgId, version }, "staticToken", staticToken);
+  if (clientId && secret) return withHiddenCredential({ orgId, version, clientId }, "secret", secret);
   return null;
 }
 
@@ -133,7 +136,8 @@ export interface PartnerApiDeps {
 let tokenCache: { key: string; token: string; expiresAt: number } | null = null;
 
 async function partnerToken(cfg: PartnerApiConfig, doFetch: typeof fetch, now: () => number): Promise<string> {
-  if (cfg.accessToken) return cfg.accessToken;
+  const fixed = cfg.staticToken?.();
+  if (fixed) return fixed;
   const key = `${cfg.orgId}:${cfg.clientId}`;
   if (tokenCache && tokenCache.key === key && tokenCache.expiresAt > now()) return tokenCache.token;
   const res = await doFetch(PARTNER_TOKEN_URL, {

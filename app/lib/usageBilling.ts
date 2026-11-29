@@ -4,7 +4,7 @@ import { FREE_PLAN_ID, PLANS, computeUsageReport, planFor, reportableUnitsCeilin
 import { freeLimitState, monthlyWindow, type CycleWindow, type FreeLimitState } from "./freeLimit";
 import { parseMeterCursor, serializeMeterCursor, type MeterCursor } from "./meterCursor";
 import { RESOLUTION_EVENT_HANDLE, createAppEventsClient, cumulativeUsageKey } from "./appEvents";
-import { appGidFromEnv, fetchActiveSubscription, type ActiveSubscription } from "./partnerApi";
+import { appGidFromEnv, fetchActiveSubscription, type ActiveSubscription } from "./partnerApi.server";
 import { liveResolutionLedgerDeps, readNewResolutions, type CountedSession } from "./resolutionLedger.server";
 import { createMeterOutbox, type PreparedMeterBatch } from "./meterOutbox";
 

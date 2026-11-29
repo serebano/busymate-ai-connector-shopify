@@ -96,7 +96,7 @@ been created through Shopify, "Manage apps" listed no billing options.
   single plan catalog (`app/lib/plans.ts`, asserted against `listing/pricing.json`),
   "Choose a plan" navigates **top-level** to Shopify's hosted plan page (no new tab,
   no 404), and Shopify redirects back to `/app/billing?plan_handle=<plan>`.
-- **Plan state comes from Shopify** — `app/lib/partnerApi.ts` reads the Partner API
+- **Plan state comes from Shopify** — `app/lib/partnerApi.server.ts` reads the Partner API
   **Active Subscription** endpoint (the App Pricing source of truth; App Pricing no longer
   sends `app_subscriptions/update` after activation) and the `plan_handle` redirect
   parameter; the legacy `currentAppInstallation.activeSubscriptions` reconcile stays as a

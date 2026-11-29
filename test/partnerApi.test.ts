@@ -6,7 +6,7 @@ import {
   readPartnerApiConfig,
   subscriptionStateFromPartnerApi,
   type ActiveSubscription,
-} from "../app/lib/partnerApi";
+} from "../app/lib/partnerApi.server";
 
 /**
  * Shopify App Pricing plan-state source = the Partner API Active Subscription
@@ -31,11 +31,20 @@ describe("readPartnerApiConfig (value-blind, fail-closed)", () => {
   });
   it("accepts client id + secret, and a static access token as an alternative", () => {
     expect(readPartnerApiConfig(ENV)).toMatchObject({ orgId: "5148262", clientId: "partner-client-id" });
-    expect(readPartnerApiConfig({ PARTNER_ORG_ID: "1", PARTNER_API_ACCESS_TOKEN: "tok" })).toMatchObject({ orgId: "1", accessToken: "tok" });
+    const fixed = readPartnerApiConfig({ PARTNER_ORG_ID: "1", PARTNER_API_ACCESS_TOKEN: "tok" })!;
+    expect(fixed).toMatchObject({ orgId: "1" });
+    expect(fixed.staticToken?.()).toBe("tok");
   });
   it("never exposes the secret on the config object's enumerable surface", () => {
     const cfg = readPartnerApiConfig(ENV)!;
     expect(JSON.stringify(cfg)).not.toContain("partner-client-secret");
+    expect(JSON.stringify({ ...cfg })).not.toContain("partner-client-secret");
+  });
+  it("never exposes a static access token on the config object's enumerable surface either", () => {
+    const cfg = readPartnerApiConfig({ PARTNER_ORG_ID: "1", PARTNER_API_ACCESS_TOKEN: "static-partner-token" })!;
+    expect(JSON.stringify(cfg)).not.toContain("static-partner-token");
+    expect(JSON.stringify({ ...cfg })).not.toContain("static-partner-token");
+    expect(Object.keys(cfg)).not.toContain("staticToken");
   });
   it("builds the versioned org endpoint", () => {
     expect(partnerApiEndpoint("5148262", "2026-07")).toBe("https://partners.shopify.com/5148262/api/2026-07/graphql.json");

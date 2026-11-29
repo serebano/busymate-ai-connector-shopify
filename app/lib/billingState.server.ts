@@ -76,3 +76,29 @@ async function reportShopPlanLazy(shop: string, plan: PlatformPlan): Promise<unk
 export async function readBillingState(shop: string) {
   return prisma.billingState.findUnique({ where: { shop } });
 }
+
+/**
+ * Open usage-meter alerts on installed shops (`GET /api/billing/health`). The route
+ * decides what a caller may see: counts for anyone, shop + alert text only for the
+ * holder of the host meter secret.
+ */
+export async function listOpenMeterAlerts() {
+  return prisma.billingState.findMany({
+    where: { meterAlert: { not: null }, tenant: { inactiveAt: null } },
+    select: { shop: true, meterAlert: true, meterAlertAt: true },
+  });
+}
+
+/**
+ * The shops one metering run covers (`POST /api/billing/meter`, only after its
+ * shared-secret check): every installed shop, or the one named by `?shop=`. Paid
+ * plans report overage; Free and "no plan selected" shops count against the Free
+ * allowance (and get the team-routing hold at it). Pending/frozen are no-ops.
+ */
+export async function listMeterShops(only: string | null): Promise<string[]> {
+  const rows = await prisma.billingState.findMany({
+    where: only ? { shop: only } : { tenant: { inactiveAt: null } },
+    select: { shop: true },
+  });
+  return rows.map((row) => row.shop);
+}

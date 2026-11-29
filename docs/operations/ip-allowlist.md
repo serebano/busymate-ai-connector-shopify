@@ -34,7 +34,7 @@ that file, entry for entry.
   by accident.
 - Nothing else calls the Admin API with this app's tokens. busymate-ai-src (web, agent,
   Supabase edge functions) reaches Shopify only through this app's MCP connector, per the
-  all-ops-via-MCP rule. `partners.shopify.com` (Partner API, `app/lib/partnerApi.ts`) is not
+  all-ops-via-MCP rule. `partners.shopify.com` (Partner API, `app/lib/partnerApi.server.ts`) is not
   the Admin API.
 
 ## Sources the 30-day test is expected to show

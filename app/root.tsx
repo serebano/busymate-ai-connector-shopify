@@ -65,17 +65,9 @@ export default function App() {
 // Branded, theme-aware error page (404 / 500 / anything thrown). Replaces React
 // Router's default boundary, which printed "Unhandled Thrown Response … Hey
 // developer" with a stack on the public host (#2110). Self-contained styles —
-// the error path must not depend on any other asset loading.
-const errorStyles = `
-  :root { --bm-bg:#ffffff; --bm-fg:#0a0a0a; --bm-muted:#6b6b6b; --bm-accent:#0b7a4b; color-scheme: light dark; }
-  @media (prefers-color-scheme: dark) { :root { --bm-bg:#0a0a0a; --bm-fg:#fafafa; --bm-muted:#a3a3a3; --bm-accent:#3ecf8e; } }
-  body { margin:0; background:var(--bm-bg); color:var(--bm-fg); font-family: Inter, system-ui, -apple-system, sans-serif; }
-  .bm-error { min-height:100dvh; display:grid; place-items:center; padding:1.5rem; box-sizing:border-box; text-align:center; }
-  .bm-error h1 { font-size:1.5rem; font-weight:600; margin:0 0 .5rem; }
-  .bm-error p { color:var(--bm-muted); max-width:34rem; margin:0 auto 1.25rem; line-height:1.5; }
-  .bm-error .code { font-variant-numeric: tabular-nums; color:var(--bm-muted); font-size:.875rem; margin-bottom:.75rem; }
-  .bm-error a { color:var(--bm-accent); text-decoration:underline; text-underline-offset:.15em; font-weight:500; }
-`;
+// the error path must not depend on any other asset loading. The CSS is a string
+// literal at its <style> sink (never a variable): no runtime value reaches
+// dangerouslySetInnerHTML.
 
 export function ErrorBoundary() {
   const view = describeRouteError(useRouteError());
@@ -87,7 +79,16 @@ export function ErrorBoundary() {
   return (
     <>
       <title>{`${view.title} — Busymate AI`}</title>
-      <style dangerouslySetInnerHTML={{ __html: errorStyles }} />
+      <style dangerouslySetInnerHTML={{ __html: `
+  :root { --bm-bg:#ffffff; --bm-fg:#0a0a0a; --bm-muted:#6b6b6b; --bm-accent:#0b7a4b; color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) { :root { --bm-bg:#0a0a0a; --bm-fg:#fafafa; --bm-muted:#a3a3a3; --bm-accent:#3ecf8e; } }
+  body { margin:0; background:var(--bm-bg); color:var(--bm-fg); font-family: Inter, system-ui, -apple-system, sans-serif; }
+  .bm-error { min-height:100dvh; display:grid; place-items:center; padding:1.5rem; box-sizing:border-box; text-align:center; }
+  .bm-error h1 { font-size:1.5rem; font-weight:600; margin:0 0 .5rem; }
+  .bm-error p { color:var(--bm-muted); max-width:34rem; margin:0 auto 1.25rem; line-height:1.5; }
+  .bm-error .code { font-variant-numeric: tabular-nums; color:var(--bm-muted); font-size:.875rem; margin-bottom:.75rem; }
+  .bm-error a { color:var(--bm-accent); text-decoration:underline; text-underline-offset:.15em; font-weight:500; }
+` }} />
       <main className="bm-error">
         <div>
           <div className="code">{view.status}</div>
