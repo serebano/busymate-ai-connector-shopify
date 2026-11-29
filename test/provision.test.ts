@@ -55,6 +55,35 @@ function makeDeps(
 
 const session = { shop: "acme.myshopify.com", email: "owner@acme.com", accessToken: "off_tok" };
 
+describe("busymate-ai-src#7402 — one provision per install; the plan is reported record-only", () => {
+  const okCall = () => vi.fn(async (name: string, _args?: Record<string, unknown>) => {
+    if (name === "provision_partner_tenant") return { ok: true, data: { tenant_id: "t_1", created: true } };
+    if (name === "publish_tenant_runtime") return { ok: true, data: { revision: 1 } };
+    return { ok: true };
+  });
+  it("a plan that changed while the provision ran is re-reported with record_only (never a second provision)", async () => {
+    const call = okCall();
+    const { deps } = makeDeps(call as unknown as ProvisionDeps["call"]);
+    const plans = ["free", "starter"];
+    deps.currentPlan = async () => plans.shift() ?? "starter";
+    const out = await runProvisionLifecycle(session, deps);
+    expect(out.ok).toBe(true);
+    const provisions = call.mock.calls.filter(([n]) => n === "provision_partner_tenant").map(([, a]) => a as Record<string, unknown>);
+    expect(provisions).toHaveLength(2);
+    expect(provisions[0]).toMatchObject({ slug: "shop-acme", plan: "free" });
+    expect(provisions[0].record_only).toBeUndefined();
+    expect(provisions[1]).toMatchObject({ shop: "acme.myshopify.com", plan: "starter", record_only: true, proof: STUB_PROOF.proof });
+    expect(provisions[1].slug).toBeUndefined();
+  });
+  it("an unchanged plan is not re-reported", async () => {
+    const call = okCall();
+    const { deps } = makeDeps(call as unknown as ProvisionDeps["call"]);
+    deps.currentPlan = async () => "free";
+    await runProvisionLifecycle(session, deps);
+    expect(call.mock.calls.filter(([n]) => n === "provision_partner_tenant")).toHaveLength(1);
+  });
+});
+
 describe("tenant provisioning lifecycle (seam)", () => {
   it.each([true, false])("reuses registered IDs only for the same tenant: %s", async sameTenant => {
     const seen: Record<string, Record<string, unknown>> = {};

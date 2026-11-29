@@ -4,6 +4,19 @@ Newest first. Each entry names the app-repo commit on `main`, the Shopify app ve
 it released (Dev Dashboard → Versions) and the host build serving
 `https://store.busymate.ai`.
 
+## 2026-11-29 — one install, one workspace: the plan report never provisions
+
+Connector host only: no Shopify app version, no extension or config change, no migration.
+
+- Every fresh install made two workspaces for the shop 2 ms apart (`shop-<handle>` + an orphan
+  `<handle>`): the Home loader's billing reconcile reported the plan through a slug-less
+  `provision_partner_tenant` while the install's provision was still running (busymate-ai-src#7402).
+- The plan report is now `record_only` (the platform records the plan on the shop's existing
+  workspace, never creates one); the billing sync reports only once the shop has its workspace; the
+  install's provision re-reports, record-only, a plan that changed while it ran.
+- Needs busymate-ai-src#7405 live first (the MCP tool refuses an unknown `record_only` before it).
+- Tests: `test/provision.test.ts` (#7402 block), `test/billingStatePlanReport.test.ts` (#7402 case).
+
 ## 2026-11-29 — the workspace is named after the shop, on every provision
 
 Connector host only: no Shopify app version, no extension or config change, no migration.

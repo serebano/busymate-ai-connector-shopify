@@ -17,7 +17,7 @@ export async function syncBillingState(
   state: SubscriptionState,
   report: (shop: string, plan: PlatformPlan) => Promise<unknown> = reportShopPlanLazy,
 ): Promise<boolean> {
-  const tenant = await prisma.shopTenant.findUnique({ where: { shop }, select: { shop: true } });
+  const tenant = await prisma.shopTenant.findUnique({ where: { shop }, select: { shop: true, bmaiTenantId: true } });
   if (!tenant) return false;
   const before = await prisma.billingState.findUnique({ where: { shop }, select: { plan: true, status: true, subscriptionId: true } });
   if (isStaleTermination(before, state)) {
@@ -43,8 +43,11 @@ export async function syncBillingState(
   });
   // #2631 — tell the platform when the shoppers-visible plan changes (best-effort,
   // never blocks billing; the next sync or reinstall reports again).
+  // busymate-ai-src#7402 — only once the install's provision has a workspace: before
+  // that, the provision itself carries the plan and re-reports one that changed while
+  // it ran (an early report raced it and, pre-#7402, made an orphan workspace).
   const next = platformPlanOf(after);
-  if (next !== null && (before === null || platformPlanOf(before) !== next)) {
+  if (tenant.bmaiTenantId && next !== null && (before === null || platformPlanOf(before) !== next)) {
     await report(shop, next).catch((e) => console.warn(`[billing] plan report failed for ${shop}: ${e instanceof Error ? e.message : String(e)}`));
   }
   return true;
