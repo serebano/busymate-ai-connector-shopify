@@ -25,7 +25,7 @@
  * safe.
  *
  */
-import { brandedAssistantName, displayNameFromShop } from "./assistantName";
+import { brandedAssistantName, displayNameFromShop, isLegacyDefaultBranding } from "./assistantName";
 import { shopToSlug } from "./tenantSlug";
 import { proofArgs, type PartnerProof } from "./partnerProof";
 import { brandingArgs, identityProviderArgs, publishArgs, type IdentityProviderRegistration } from "./mgmtArgs";
@@ -158,6 +158,13 @@ export interface ProvisionDeps {
    * falls back to the domain's handle.
    */
   shopName?: (shop: string) => Promise<string | null>;
+  /**
+   * The tenant's saved branding (`get_tenant`), read only for an EXISTING tenant so
+   * a store still on the legacy handle default ("Hi, I'm your <handle> mate") is
+   * re-seeded with its shop name (isLegacyDefaultBranding). Optional + SOFT: a
+   * failed read changes nothing.
+   */
+  currentBranding?: (tenantId: string) => Promise<{ productName: string | null; assistantName: string | null } | null>;
   /**
    * busymate-ai-src#2704 (Shopify review S4) — is the Online Store open to the
    * public (app/lib/storefrontPassword.ts)? true = public, false = password-
@@ -311,6 +318,21 @@ export async function runProvisionLifecycle(
     // "your mate" is the platform's own) — seed exactly that, so Settings and the
     // chat agree from the first install.
     await soft("set_tenant_branding", brandingArgs(proof, tenantId, { productName: storeName, assistantName: brandedAssistantName(storeName) }));
+  } else if (tenantId && deps.currentBranding && deps.shopName) {
+    // An EXISTING tenant still on the legacy default (installed before the shop-name
+    // default): re-seed it with the real shop name. Anything the merchant named
+    // themselves is left alone (#2132 C). Soft: a failed read/lookup changes nothing.
+    try {
+      const saved = await deps.currentBranding(tenantId);
+      if (isLegacyDefaultBranding(saved, shop)) {
+        const storeName = (await deps.shopName(shop))?.trim() ?? "";
+        if (storeName && storeName.toLowerCase() !== displayNameFromShop(shop).toLowerCase()) {
+          await soft("set_tenant_branding", brandingArgs(proof, tenantId, { productName: storeName, assistantName: brandedAssistantName(storeName) }));
+        }
+      }
+    } catch (err) {
+      warnings.push(`legacy branding: ${(err instanceof Error ? err.message : String(err)).slice(0, 200)}`);
+    }
   }
 
   // 3) Storefront embed-origin allowlist (proof path — re-resolves tenant from shop).

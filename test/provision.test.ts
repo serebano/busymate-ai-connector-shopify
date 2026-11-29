@@ -586,6 +586,34 @@ describe("lifecycle — grounded knowledge + reinstall", () => {
     expect(seen["set_tenant_branding"]).toMatchObject({ branding: { productName: handle, assistantName: `${handle} AI` }, confirm: true });
   });
 
+  it("legacy default — a REINSTALL of a store still named after its handle is re-seeded with the shop name; a merchant rename is kept", async () => {
+    const seen: Record<string, Record<string, unknown>> = {};
+    const call = vi.fn(async (name: string, args?: Record<string, unknown>) => {
+      seen[name] = args ?? {};
+      if (name === "provision_partner_tenant") return { ok: true, data: { tenant_id: "t_old", created: false, reactivated: true } };
+      return { ok: true };
+    });
+    const { deps } = makeDeps(call as unknown as ProvisionDeps["call"]);
+    deps.getTenant = async () => ({ bmaiTenantId: "t_old", customDomain: null, provisionState: "suspended" });
+    const shopName = async () => "Acme Outdoor Co";
+    // RED before the fix: the handle default ("Hi, I'm your acme mate") survived every reinstall.
+    const healed = await runProvisionLifecycle(session, { ...deps, shopName, currentBranding: async () => ({ productName: "acme", assistantName: "your mate" }) });
+    expect(healed.calls).toContain("set_tenant_branding");
+    expect(seen["set_tenant_branding"]).toMatchObject({ branding: { productName: "Acme Outdoor Co", assistantName: "Acme Outdoor Co AI" }, confirm: true });
+    // A merchant's own names are never touched.
+    for (const saved of [{ productName: "Acme Gear", assistantName: "your mate" }, { productName: "acme", assistantName: "Rita" }]) {
+      const kept = await runProvisionLifecycle(session, { ...deps, shopName, currentBranding: async () => saved });
+      expect(kept.calls).not.toContain("set_tenant_branding");
+    }
+    // Soft: no shop name, or a failed read, changes nothing and still publishes.
+    const noName = await runProvisionLifecycle(session, { ...deps, shopName: async () => null, currentBranding: async () => ({ productName: "acme", assistantName: "your mate" }) });
+    expect(noName.calls).not.toContain("set_tenant_branding");
+    const failing = await runProvisionLifecycle(session, { ...deps, shopName, currentBranding: async () => { throw new Error("get_tenant down"); } });
+    expect(failing.ok).toBe(true);
+    expect(failing.calls).not.toContain("set_tenant_branding");
+    expect(failing.warnings.join(" ")).toMatch(/legacy branding: get_tenant down/);
+  });
+
   it("#2618 — a NEW tenant uses the Admin API store name when available (soft on failure)", async () => {
     const seen: Record<string, Record<string, unknown>> = {};
     const call = vi.fn(async (name: string, args?: Record<string, unknown>) => {
