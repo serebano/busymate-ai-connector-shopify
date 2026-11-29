@@ -614,6 +614,42 @@ describe("lifecycle — grounded knowledge + reinstall", () => {
     expect(failing.warnings.join(" ")).toMatch(/legacy branding: get_tenant down/);
   });
 
+  it("busymate-ai-src#7315 — every provision (install, reinstall, Reconnect) names the workspace after the shop", async () => {
+    const seen: Record<string, Record<string, unknown>> = {};
+    const call = vi.fn(async (name: string, args?: Record<string, unknown>) => {
+      seen[name] = args ?? {};
+      if (name === "provision_partner_tenant") return { ok: true, data: { tenant_id: "t_old", created: false } };
+      return { ok: true };
+    });
+    const { deps } = makeDeps(call as unknown as ProvisionDeps["call"]);
+    deps.getTenant = async () => ({ bmaiTenantId: "t_old", customDomain: null, provisionState: "published" });
+    const shopName = vi.fn(async () => "  Final Review Outdoor ");
+    // RED before the fix: an existing tenant's provision carried no name, so the workspace kept the handle
+    // and the hand-off said "passing your request to the final-review-1127 team".
+    const reconnect = await runProvisionLifecycle(session, { ...deps, shopName, currentBranding: async () => ({ productName: "Final Review Outdoor", assistantName: "Mia" }) });
+    expect(reconnect.ok).toBe(true);
+    expect(seen["provision_partner_tenant"]).toMatchObject({ partner: "shopify", shop: session.shop, name: "Final Review Outdoor" });
+    expect(shopName).toHaveBeenCalledTimes(1);
+    // A new install sends it too, and the branding seed reuses the same lookup.
+    shopName.mockClear();
+    deps.getTenant = async () => null;
+    call.mockImplementation(async (name: string, args?: Record<string, unknown>) => {
+      seen[name] = args ?? {};
+      if (name === "provision_partner_tenant") return { ok: true, data: { tenant_id: "t_new", created: true } };
+      return { ok: true };
+    });
+    await runProvisionLifecycle(session, { ...deps, shopName });
+    expect(seen["provision_partner_tenant"].name).toBe("Final Review Outdoor");
+    expect(seen["set_tenant_branding"]).toMatchObject({ branding: { productName: "Final Review Outdoor" } });
+    expect(shopName).toHaveBeenCalledTimes(1);
+    // Soft: no name, or a failed lookup, sends no `name` and still provisions.
+    await runProvisionLifecycle(session, { ...deps, shopName: async () => null });
+    expect(seen["provision_partner_tenant"]).not.toHaveProperty("name");
+    const failing = await runProvisionLifecycle(session, { ...deps, shopName: async () => { throw new Error("admin down"); } });
+    expect(failing.ok).toBe(true);
+    expect(seen["provision_partner_tenant"]).not.toHaveProperty("name");
+  });
+
   it("#2618 — a NEW tenant uses the Admin API store name when available (soft on failure)", async () => {
     const seen: Record<string, Record<string, unknown>> = {};
     const call = vi.fn(async (name: string, args?: Record<string, unknown>) => {

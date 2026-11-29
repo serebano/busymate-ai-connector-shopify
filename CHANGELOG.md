@@ -4,6 +4,17 @@ Newest first. Each entry names the app-repo commit on `main`, the Shopify app ve
 it released (Dev Dashboard → Versions) and the host build serving
 `https://store.busymate.ai`.
 
+## 2026-11-29 — the workspace is named after the shop, on every provision
+
+Connector host only: no Shopify app version, no extension or config change, no migration.
+
+- Every provision (install, reinstall, Reconnect, re-auth) reads the shop's name once and sends it as
+  `name` to `provision_partner_tenant`: a new workspace is named after the shop, and one still named
+  after its handle is renamed (a merchant's own name is kept). The hand-off then says "passing your
+  request to the <shop name> team", not the handle (busymate-ai-src#7315).
+- Needs busymate-ai-src#7321 live first (the MCP tool refuses an unknown `name` before it).
+- Tests: `test/provision.test.ts` ("every provision … names the workspace after the shop").
+
 ## 2026-11-26 — ECO-03 v2 residual: a v2 actor token serves one call, reads included
 
 Connector host only: no Shopify app version, no extension or config change, no migration.
