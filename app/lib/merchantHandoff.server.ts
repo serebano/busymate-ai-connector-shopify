@@ -91,24 +91,44 @@ export function transcriptRows(result: Obj, { humanRoles }: { humanRoles: boolea
   return null;
 }
 
+const ECHO_WINDOW_MS = 60_000;
+const ms = (at: string | null): number => (at ? Date.parse(at) : Number.NaN);
+
+/**
+ * busymate-ai-src#7324 (ai 2502) puts a hand-off's person-written lines into the compact transcript too, so a
+ * shopper line written while the assistant was paused arrives twice: as a transcript "customer" row and as this
+ * hand-off's own "visitor" row. Keep the hand-off's row; drop the transcript copy (same words, within a minute).
+ */
+function withoutHandoffEchoes(aiRows: readonly HandoffMessage[], humanRows: readonly HandoffMessage[]): HandoffMessage[] {
+  const visitors = humanRows.filter((row) => row.author === "Customer");
+  if (visitors.length === 0) return [...aiRows];
+  return aiRows.filter((row) => row.author !== "Customer" || !visitors.some((v) => {
+    if (v.body.trim() !== row.body.trim()) return false;
+    const a = ms(v.at), b = ms(row.at);
+    return Number.isNaN(a) || Number.isNaN(b) || Math.abs(a - b) <= ECHO_WINDOW_MS;
+  }));
+}
+
 /** Only shopper-visible text, never tool payloads, reasoning or private notes. */
 export function handoffHistory(events: unknown, messages: unknown, aiRows: readonly HandoffMessage[] = []): HandoffMessage[] {
-  const rows: HandoffMessage[] = [...aiRows];
+  const humanRows: HandoffMessage[] = [];
+  const eventRows: HandoffMessage[] = [];
   for (const [index, raw] of (Array.isArray(events) ? events : []).entries()) {
     const event = object(raw);
     if (event.type !== "message.received" && event.type !== "message.completed") continue;
     const data = object(event.data);
     const body = text(data.message);
     if (!body) continue;
-    rows.push({ id: `ai-${index}`, author: event.type === "message.received" ? "Customer" : "Assistant", body, at: text(object(event.meta).at) });
+    eventRows.push({ id: `ai-${index}`, author: event.type === "message.received" ? "Customer" : "Assistant", body, at: text(object(event.meta).at) });
   }
   for (const [index, raw] of (Array.isArray(messages) ? messages : []).entries()) {
     const message = object(raw);
     if (!["visitor", "operator", "system"].includes(String(message.sender_kind))) continue;
     const body = text(message.body) ?? (message.event_kind === "operator_joined" ? "A teammate joined the conversation." : message.event_kind === "ai_resumed" ? "The assistant resumed the conversation." : null);
     if (!body) continue;
-    rows.push({ id: `human-${text(message.id) ?? index}`, author: message.sender_kind === "visitor" ? "Customer" : message.sender_kind === "operator" ? "Your team" : "Status", body, at: text(message.created_at) });
+    humanRows.push({ id: `human-${text(message.id) ?? index}`, author: message.sender_kind === "visitor" ? "Customer" : message.sender_kind === "operator" ? "Your team" : "Status", body, at: text(message.created_at) });
   }
+  const rows = [...withoutHandoffEchoes(aiRows, humanRows), ...eventRows, ...humanRows];
   return rows.sort((a, b) => (a.at && Number.isFinite(Date.parse(a.at)) ? Date.parse(a.at) : 0) - (b.at && Number.isFinite(Date.parse(b.at)) ? Date.parse(b.at) : 0));
 }
 

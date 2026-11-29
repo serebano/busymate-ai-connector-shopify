@@ -135,6 +135,24 @@ describe("handoff history", () => {
     ], [{ id: "n", sender_kind: "note", body: "private note" }, { id: "m", sender_kind: "operator", body: "I can help", created_at: "2026-10-08T10:00:03Z" }]);
     expect(history.map((row) => [row.author, row.body])).toEqual([["Customer", "Hello"], ["Assistant", "Hi"], ["Your team", "I can help"]]);
   });
+  it("lists a shopper line written during the hand-off once (src#7324 puts it in the transcript too)", async () => {
+    const { deps } = fixture({ transcript: { ...COMPACT, messages: [
+      ...COMPACT.messages,
+      { role: "customer", at: "2026-10-08T12:00:00.4Z", text: "A person please" },
+      { role: "agent", at: "2026-10-08T12:01:00Z", text: "Hi, team here" },
+    ] } });
+    const read = await loadMerchantHandoff(SHOP, ID, deps);
+    if (!read.ok) throw new Error("expected ok");
+    expect(read.handoff.messages.map((m) => [m.author, m.body])).toEqual([["Customer", "Where is my order?"], ["Customer", "A person please"]]);
+    expect(read.handoff.messages[1].id).toMatch(/^human-/);
+  });
+  it("keeps a repeated shopper line that is not the hand-off's own (other words or over a minute apart)", () => {
+    const history = handoffHistory([], [{ id: "m", sender_kind: "visitor", body: "Thanks", created_at: "2026-10-08T12:00:00Z" }], [
+      { id: "ai-0", author: "Customer", body: "Thanks", at: "2026-10-08T11:50:00Z" },
+      { id: "ai-1", author: "Customer", body: "Thanks!", at: "2026-10-08T12:00:00Z" },
+    ]);
+    expect(history.map((row) => row.id)).toEqual(["ai-0", "ai-1", "human-m"]);
+  });
   it("warns honestly when earlier AI history fails while preserving the usable handoff", async () => {
     const { deps } = fixture({ errorTool: "get_tenant_conversation_transcript" });
     const read = await loadMerchantHandoff(SHOP, ID, deps);
