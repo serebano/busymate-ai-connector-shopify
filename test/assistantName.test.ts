@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { brandedAssistantName, effectiveAssistantName, isPlatformPersonaName } from "../app/lib/assistantName";
+import { brandedAssistantName, effectiveAssistantName, isLegacyDefaultBranding, isPlatformPersonaName } from "../app/lib/assistantName";
 
 // #2618 follow-up — Settings showed "your mate" while the storefront greeted shoppers as
 // "Tony Stark AI": the platform treats its own persona phrase as unset on a store.
@@ -28,5 +28,20 @@ describe("Settings route wiring", () => {
     expect(src).toContain("effectiveAssistantName(");
     expect(src).toContain("isPlatformPersonaName(typedAssistantName)");
     expect(src).not.toContain("(default: your mate)");
+  });
+});
+
+describe("legacy handle default (stores installed before the shop-name default)", () => {
+  const shop = "busymate-ai-demo-store.myshopify.com";
+  it("matches the handle / domain / empty store name with no own assistant name", () => {
+    expect(isLegacyDefaultBranding({ productName: "busymate-ai-demo-store", assistantName: "your mate" }, shop)).toBe(true);
+    expect(isLegacyDefaultBranding({ productName: shop, assistantName: "your mate" }, shop)).toBe(true);
+    expect(isLegacyDefaultBranding({ productName: "", assistantName: "" }, shop)).toBe(true);
+    expect(isLegacyDefaultBranding({ productName: "busymate-ai-demo-store", assistantName: "busymate-ai-demo-store AI" }, shop)).toBe(true);
+  });
+  it("never matches a merchant's own names", () => {
+    expect(isLegacyDefaultBranding({ productName: "Busymate AI Demo Store", assistantName: "your mate" }, shop)).toBe(false);
+    expect(isLegacyDefaultBranding({ productName: "busymate-ai-demo-store", assistantName: "Rita" }, shop)).toBe(false);
+    expect(isLegacyDefaultBranding(null, shop)).toBe(false);
   });
 });

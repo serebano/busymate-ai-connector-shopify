@@ -37,3 +37,27 @@ export function effectiveAssistantName(assistantName: string | null | undefined,
 export function displayNameFromShop(shop: string): string {
   return shop.replace(/\.myshopify\.com$/i, "");
 }
+
+/**
+ * True when a store's saved branding is still the LEGACY install default — the
+ * shop's handle (or raw myshopify domain, or nothing) as the store name, and no
+ * assistant name of the merchant's own. Stores installed before the shop-name
+ * default (#2618 follow-up, 2026-10-23) greet shoppers with their handle
+ * ("Hi, I'm your busymate-ai-demo-store mate"); a re-install / re-auth re-seeds
+ * those (and only those) with the real shop name. A merchant's own rename never
+ * matches, so it is never overwritten (#2132 C).
+ */
+export function isLegacyDefaultBranding(
+  branding: { productName?: string | null; assistantName?: string | null } | null | undefined,
+  shop: string,
+): boolean {
+  if (!branding) return false;
+  const handle = displayNameFromShop(shop).trim().toLowerCase();
+  const domain = shop.trim().toLowerCase();
+  const product = (branding.productName ?? "").trim().toLowerCase();
+  if (product !== "" && product !== handle && product !== domain) return false;
+  const assistant = (branding.assistantName ?? "").trim();
+  if (assistant === "" || isPlatformPersonaName(assistant)) return true;
+  const a = assistant.toLowerCase();
+  return a === brandedAssistantName(handle).toLowerCase() || a === brandedAssistantName(domain).toLowerCase();
+}

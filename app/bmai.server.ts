@@ -219,6 +219,13 @@ function liveProvisionDeps(): ProvisionDeps {
         query ShopName { shop { name } }`)) as { shop?: { name?: string | null } | null } | null;
       return data?.shop?.name ?? null;
     },
+    // A store installed before the shop-name default greets with its handle; re-seed
+    // only that legacy default on re-auth (provision.ts, isLegacyDefaultBranding).
+    currentBranding: async (tenantId) => {
+      const { readTenantBranding } = await import("./lib/tenantRead.server");
+      const read = await readTenantBranding(tenantId, callMcpTool);
+      return read.ok ? { productName: read.productName, assistantName: read.assistantName } : null;
+    },
     // Register this host's launch-JWT issuer as the tenant's visitor identity
     // provider (#2132 FAIL A) — only when the signing key exists (== /api/bmai/status
     // launchIdentity), so a provider is never registered for tokens we cannot mint.
