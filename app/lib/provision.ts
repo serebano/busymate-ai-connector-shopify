@@ -257,12 +257,28 @@ export async function runProvisionLifecycle(
   const existing = await deps.getTenant(shop);
   await deps.saveTenant(shop, { slug, provisionState: "provisioning", provisionError: null });
 
+  // The shop's display name (Admin `shop.name`), read ONCE: it names the workspace (the
+  // platform's hand-off says "passing your request to the <name> team", busymate-ai-src#7315)
+  // and seeds a new tenant's branding. Soft: a failed lookup sends no name (the platform
+  // keeps the handle) and never blocks the provision.
+  let shopDisplayName: string | null = null;
+  if (deps.shopName) {
+    try {
+      shopDisplayName = (await deps.shopName(shop))?.trim() || null;
+    } catch (err) {
+      warnings.push(`shop name: ${(err instanceof Error ? err.message : String(err)).slice(0, 200)}`);
+    }
+  }
+
   // 1) Provision — LOAD-BEARING. Proof-of-shop OR operator; idempotent by shop.
+  //    `name` names a new workspace and renames one still named after its handle on every
+  //    reinstall / Reconnect / re-auth; a name the merchant chose is kept (platform side).
   const plan = deps.currentPlan ? await deps.currentPlan(shop).catch(() => null) : null;
   const provisioned = await call<{ tenant_id: string; created?: boolean; reactivated?: boolean }>("provision_partner_tenant", {
     partner,
     shop,
     slug,
+    ...(shopDisplayName ? { name: shopDisplayName.slice(0, 120) } : {}),
     ...proofArgs(proof),
     ...(plan ? { plan } : {}),
   });
@@ -306,14 +322,7 @@ export async function runProvisionLifecycle(
   //    below re-reads the tenant row, so an existing tenant keeps its branding.
   const isNewTenant = provisioned.data?.created === true || (!existing?.bmaiTenantId && provisioned.data?.reactivated !== true);
   if (isNewTenant) {
-    let storeName = displayNameFromShop(shop);
-    if (deps.shopName) {
-      try {
-        storeName = (await deps.shopName(shop))?.trim() || storeName;
-      } catch (err) {
-        warnings.push(`shop name: ${(err instanceof Error ? err.message : String(err)).slice(0, 200)}`);
-      }
-    }
+    const storeName = shopDisplayName || displayNameFromShop(shop);
     // The platform shows a store's assistant as "<Store name> AI" (the persona
     // "your mate" is the platform's own) — seed exactly that, so Settings and the
     // chat agree from the first install.
@@ -325,7 +334,7 @@ export async function runProvisionLifecycle(
     try {
       const saved = await deps.currentBranding(tenantId);
       if (isLegacyDefaultBranding(saved, shop)) {
-        const storeName = (await deps.shopName(shop))?.trim() ?? "";
+        const storeName = shopDisplayName ?? "";
         if (storeName && storeName.toLowerCase() !== displayNameFromShop(shop).toLowerCase()) {
           await soft("set_tenant_branding", brandingArgs(proof, tenantId, { productName: storeName, assistantName: brandedAssistantName(storeName) }));
         }
