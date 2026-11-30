@@ -44,6 +44,11 @@ Shopify has no policy/page webhook, so `scripts/kb-freshness.ts` (k8s CronJob
 `/api/kb/health` is 503 when an active shop is > 96 h or the backstop stopped finishing. Never
 loosen the platform's 168 h preflight — the fix is fresh data. SETUP §3c-quater.
 
+The anonymous reachability check uses the versioned Admin GraphQL endpoint, never
+the legacy REST API, and sends no token or query. A live store returns 401; only
+404 from both the admin endpoint and storefront marks a store deleted. Network
+failures remain unknown and never deactivate a store.
+
 ## Embedded-frame contract
 
 Nothing may paint the root "500" document inside the admin

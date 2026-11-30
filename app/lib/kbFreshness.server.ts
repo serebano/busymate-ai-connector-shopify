@@ -33,7 +33,7 @@ async function statusOf(url: string): Promise<number | null> {
 export async function probeShop(shop: string): Promise<ReachProbe> {
   const version = process.env.SHOPIFY_API_VERSION || "2026-07";
   const [admin, storefront] = await Promise.all([
-    statusOf(`https://${shop}/admin/api/${version}/shop.json`),
+    statusOf(`https://${shop}/admin/api/${version}/graphql.json`),
     statusOf(`https://${shop}/`),
   ]);
   return { admin, storefront };
