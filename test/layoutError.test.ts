@@ -31,9 +31,23 @@ describe("layout error classification", () => {
   });
   it("retries with a document reload of the embedded frame (re-enters the session-token bounce)", () => {
     const reload = vi.fn();
-    reloadEmbeddedFrame({ location: { reload } as unknown as Location });
-    expect(reload).toHaveBeenCalledTimes(1);
-    expect(() => reloadEmbeddedFrame(undefined)).not.toThrow();
+    vi.stubGlobal("window", { location: { reload } });
+    try {
+      // Polaris/React passes its click event to the callback. It is not Window.
+      const onClick: (event: Event) => void = reloadEmbeddedFrame;
+      expect(() => onClick(new Event("click"))).not.toThrow();
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it("does nothing during server rendering without a browser window", () => {
+    vi.stubGlobal("window", undefined);
+    try {
+      expect(() => reloadEmbeddedFrame()).not.toThrow();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

@@ -54,3 +54,10 @@ restarting — resolves to `{ ok:false, error, transport:true }` and renders as 
 Server actions fail closed too (`connectorAction.server.ts`); SSR timestamps go through
 `<LocalTime>` / `formatServerTime` (deterministic → clean hydration). Enforced by
 `test/clientAction.test.ts` (wiring derived from the live route files) + `test/formatTime.test.ts`.
+The root loader exposes only the document's static App Bridge API key and opts out
+of client revalidation. Otherwise a network failure during post-action revalidation
+also marks the root route failed, bypassing every embedded recovery boundary.
+Initial document loads still obtain the key; child loaders continue to refresh
+merchant/session state. `test/rootRevalidation.test.ts` covers this failure sequence.
+The layout retry callback takes no arguments, so the button's click event cannot
+replace the browser window used for reload (`test/layoutError.test.ts`).
