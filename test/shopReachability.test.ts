@@ -27,7 +27,7 @@ describe("anonymous GraphQL reachability", () => {
       "https://example.myshopify.com/",
     ]);
     for (const [, options] of fetcher.mock.calls) {
-      expect(options).toMatchObject({ method: "GET", redirect: "manual" });
+      expect(options).toMatchObject({ method: "HEAD", redirect: "manual" });
       expect(options.headers).toBeUndefined();
       expect(options.body).toBeUndefined();
       expect(options.signal).toBeInstanceOf(AbortSignal);

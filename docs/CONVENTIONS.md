@@ -45,7 +45,8 @@ Shopify has no policy/page webhook, so `scripts/kb-freshness.ts` (k8s CronJob
 loosen the platform's 168 h preflight — the fix is fresh data. SETUP §3c-quater.
 
 The anonymous reachability check uses the versioned Admin GraphQL endpoint, never
-the legacy REST API, and sends no token or query. A live store returns 401; only
+the legacy REST API, and sends no token or query. Both probes use HEAD to avoid
+downloading response bodies. A live store returns 401; only
 404 from both the admin endpoint and storefront marks a store deleted. Network
 failures remain unknown and never deactivate a store.
 

@@ -17,7 +17,7 @@ const PROBE_TIMEOUT_MS = 10_000;
 
 async function statusOf(url: string): Promise<number | null> {
   try {
-    const res = await fetch(url, { method: "GET", redirect: "manual", signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+    const res = await fetch(url, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
     await res.body?.cancel().catch(() => undefined);
     return res.status;
   } catch {
