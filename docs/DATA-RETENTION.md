@@ -54,6 +54,7 @@ on failure so Shopify retries — they never silently 200. A failed platform ten
 delete retains the local shop mapping and billing/session records until a retry
 succeeds. Uninstall disables local retraining and removes sessions immediately,
 but a failed platform suspension still fails the webhook so it can be retried.
+HTTP errors and responses without an MCP tool result also fail closed.
 These checks add no requests to the successful lifecycle path or browser assets.
 
 ## Sub-processors

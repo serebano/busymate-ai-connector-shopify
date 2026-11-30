@@ -153,12 +153,14 @@ export async function callMcpTool<T = unknown>(
       token = await tokenProvider.getAccessToken();
       res = await doFetch(token);
     }
+    if (!res.ok) return { ok: false, error: `MCP HTTP ${res.status}` };
     const json = (await res.json()) as {
       result?: { content?: unknown; structuredContent?: T; isError?: boolean };
       error?: { message?: string };
     };
     if (json.error) return { ok: false, error: json.error.message ?? "mcp error" };
-    if (json.result?.isError) return { ok: false, error: toolErrorText(json.result) };
+    if (!json.result || typeof json.result !== "object") return { ok: false, error: "MCP response missing tool result" };
+    if (json.result.isError) return { ok: false, error: toolErrorText(json.result) };
     // A NON-widget bmdev tool returns its JSON only in the `content` text block
     // (structuredContent is emitted for widget-linked tools). Parse both so we
     // reliably capture tenant_id / connector_id.

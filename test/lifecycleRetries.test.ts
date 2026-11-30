@@ -30,6 +30,8 @@ describe("platform lifecycle failures remain retryable", () => {
   it.each([
     ["tool refusal", () => Promise.resolve(Response.json({ result: { isError: true, content: [{ type: "text", text: "unavailable" }] } }))],
     ["RPC failure", () => Promise.resolve(Response.json({ error: { message: "unavailable" } }))],
+    ["HTTP failure", () => Promise.resolve(Response.json({ message: "unavailable" }, { status: 503 }))],
+    ["missing tool result", () => Promise.resolve(Response.json({ message: "unexpected response" }))],
     ["network failure", () => Promise.reject(new Error("network unavailable"))],
   ])("retains deletion mapping after %s and completes a successful retry", async (_name, fail) => {
     const fetchMock = vi.fn().mockImplementationOnce(fail).mockResolvedValueOnce(success());
