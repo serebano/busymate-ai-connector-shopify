@@ -81,12 +81,16 @@ function recordOutcome(r: McpResult<unknown>, recorded: boolean): string {
 
 /**
  * busymate-ai-src#2631 — record the shop's App Store plan on its workspace (the
- * storefront chat's Free-plan "Powered by" link follows it). The idempotent
- * provision call carries it; the platform resolves the workspace from the proven
- * shop. Resolves to whether the platform recorded it.
+ * storefront chat's Free-plan "Powered by" link follows it). The platform resolves
+ * the workspace from the proven shop. Resolves to whether the platform recorded it.
+ *
+ * busymate-ai-src#7402 — RECORD ONLY: this call never provisions. It used to be a
+ * slug-less provision, and on a fresh install it raced the install's own provision
+ * and made a second (orphan) workspace for the shop. The install's provision carries
+ * the plan itself (and re-reports a plan that changed while it ran).
  */
 export async function reportShopPlan(shop: string, plan: PlatformPlan): Promise<boolean> {
-  const r = await callMcpTool<{ plan_recorded?: boolean }>("provision_partner_tenant", { partner: "shopify", shop, plan, ...proofArgs(shopProof(shop)) });
+  const r = await callMcpTool<{ plan_recorded?: boolean }>("provision_partner_tenant", { partner: "shopify", shop, plan, record_only: true, ...proofArgs(shopProof(shop)) });
   const recorded = r.ok && r.data?.plan_recorded === true;
   console.log(`[billing] ${shop}: plan ${plan} ${recordOutcome(r, recorded)}`);
   return recorded;

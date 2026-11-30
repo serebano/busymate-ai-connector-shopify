@@ -4,7 +4,7 @@ type Row = { plan: string; status: string; subscriptionId: string | null };
 const rows = new Map<string, Row>();
 vi.mock("../app/db.server", () => ({
   default: {
-    shopTenant: { findUnique: async () => ({ shop: "s.myshopify.com" }) },
+    shopTenant: { findUnique: async () => ({ shop: "s.myshopify.com", bmaiTenantId: "t_1" }) },
     billingState: {
       findUnique: async ({ where }: { where: { shop: string } }) => rows.get(where.shop) ?? null,
       upsert: async ({ where, create, update }: { where: { shop: string }; create: Partial<Row>; update: Partial<Row> }) => {

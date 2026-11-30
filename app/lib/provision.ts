@@ -481,6 +481,10 @@ export async function runProvisionLifecycle(
   const provisionWarning = publishedRuntimeGaps(published.data, { connectorId, identityProviderId });
   if (provisionWarning) warnings.push(provisionWarning);
 
+  // busymate-ai-src#7402 — a plan change that landed while this provision ran was not
+  // reported (the billing sync waits for the workspace): record it now, record-only.
+  await reportChangedPlan(deps, call, partner, shop, proof, plan);
+
   await deps.saveTenant(shop, {
     bmaiTenantId: tenantId,
     connectorId,
@@ -495,6 +499,25 @@ export async function runProvisionLifecycle(
   });
 
   return { ok: true, tenantId, connectorId, identityProviderId, calls, warnings, reactivated, training: trainingSummary };
+}
+
+/**
+ * busymate-ai-src#7402 — re-read the shop's plan after the provision and, when it changed
+ * from the one the provision carried, record it on the workspace (record_only: never a
+ * provision). Best-effort: a failure leaves the next billing sync to report it.
+ */
+async function reportChangedPlan(
+  deps: ProvisionDeps,
+  call: <T = unknown>(name: string, args: Record<string, unknown>) => Promise<McpResult<T>>,
+  partner: string,
+  shop: string,
+  proof: PartnerProof | null,
+  sent: string | null,
+): Promise<void> {
+  if (!deps.currentPlan) return;
+  const now = await deps.currentPlan(shop).catch(() => null);
+  if (!now || now === sent) return;
+  await call("provision_partner_tenant", { partner, shop, plan: now, record_only: true, ...proofArgs(proof) }).catch(() => null);
 }
 
 /** A platform refusal that names an existing conflicting record (unique constraint). */
