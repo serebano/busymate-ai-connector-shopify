@@ -93,7 +93,7 @@ export interface ReachProbe {
 export type Reachability = "reachable" | "gone" | "unavailable" | "unknown";
 
 /**
- * Classify an anonymous probe of `https://<shop>/admin/api/<v>/shop.json` and
+ * Classify an anonymous probe of `https://<shop>/admin/api/<v>/graphql.json` and
  * `https://<shop>/`:
  *   - a live shop answers the admin endpoint 401 (no token) and the storefront 2xx/3xx/401;
  *   - a DELETED shop answers 404 on BOTH → "gone" (the only verdict that marks inactive);
