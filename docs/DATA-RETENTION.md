@@ -50,7 +50,12 @@ Credential + PII columns are encrypted with **AES‑256‑GCM** (`app/lib/fieldC
 
 The three mandatory GDPR webhooks (`app/routes/webhooks.compliance.tsx` →
 `app/lib/compliance.ts`) actually perform export/erase/teardown and return a non‑2xx
-on failure so Shopify retries — they never silently 200.
+on failure so Shopify retries — they never silently 200. A failed platform tenant
+delete retains the local shop mapping and billing/session records until a retry
+succeeds. Uninstall disables local retraining and removes sessions immediately,
+but a failed platform suspension still fails the webhook so it can be retried.
+HTTP errors and responses without an MCP tool result also fail closed.
+These checks add no requests to the successful lifecycle path or browser assets.
 
 ## Sub-processors
 

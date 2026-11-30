@@ -153,12 +153,14 @@ export async function callMcpTool<T = unknown>(
       token = await tokenProvider.getAccessToken();
       res = await doFetch(token);
     }
+    if (!res.ok) return { ok: false, error: `MCP HTTP ${res.status}` };
     const json = (await res.json()) as {
       result?: { content?: unknown; structuredContent?: T; isError?: boolean };
       error?: { message?: string };
     };
     if (json.error) return { ok: false, error: json.error.message ?? "mcp error" };
-    if (json.result?.isError) return { ok: false, error: toolErrorText(json.result) };
+    if (!json.result || typeof json.result !== "object") return { ok: false, error: "MCP response missing tool result" };
+    if (json.result.isError) return { ok: false, error: toolErrorText(json.result) };
     // A NON-widget bmdev tool returns its JSON only in the `content` text block
     // (structuredContent is emitted for widget-linked tools). Parse both so we
     // reliably capture tenant_id / connector_id.
@@ -444,7 +446,8 @@ export async function onAppUninstalled(shop: string): Promise<void> {
   });
   await prisma.session.deleteMany({ where: { shop } });
   if (row?.bmaiTenantId) {
-    await callMcpTool("suspend_tenant", { ...proofArgs(shopProof(shop)), confirm: true });
+    const result = await callMcpTool("suspend_tenant", { ...proofArgs(shopProof(shop)), confirm: true });
+    if (!result.ok) throw new Error("Platform tenant suspension failed; retry uninstall");
   }
 }
 
@@ -454,7 +457,10 @@ export async function onShopRedact(shop: string): Promise<void> {
   await purgeReingest(shop);
   const row = await prisma.shopTenant.findUnique({ where: { shop } });
   if (row?.bmaiTenantId) {
-    await callMcpTool("delete_tenant", { ...proofArgs(shopProof(shop)), confirm: true });
+    const result = await callMcpTool("delete_tenant", { ...proofArgs(shopProof(shop)), confirm: true });
+    // Keep the shop mapping until remote erasure succeeds so webhook retries can
+    // still find the tenant. Never acknowledge a failed platform operation.
+    if (!result.ok) throw new Error("Platform tenant deletion failed; retry shop redaction");
   }
   await prisma.billingState.deleteMany({ where: { shop } });
   await prisma.shopTenant.deleteMany({ where: { shop } });
