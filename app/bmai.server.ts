@@ -444,7 +444,8 @@ export async function onAppUninstalled(shop: string): Promise<void> {
   });
   await prisma.session.deleteMany({ where: { shop } });
   if (row?.bmaiTenantId) {
-    await callMcpTool("suspend_tenant", { ...proofArgs(shopProof(shop)), confirm: true });
+    const result = await callMcpTool("suspend_tenant", { ...proofArgs(shopProof(shop)), confirm: true });
+    if (!result.ok) throw new Error("Platform tenant suspension failed; retry uninstall");
   }
 }
 
@@ -454,7 +455,10 @@ export async function onShopRedact(shop: string): Promise<void> {
   await purgeReingest(shop);
   const row = await prisma.shopTenant.findUnique({ where: { shop } });
   if (row?.bmaiTenantId) {
-    await callMcpTool("delete_tenant", { ...proofArgs(shopProof(shop)), confirm: true });
+    const result = await callMcpTool("delete_tenant", { ...proofArgs(shopProof(shop)), confirm: true });
+    // Keep the shop mapping until remote erasure succeeds so webhook retries can
+    // still find the tenant. Never acknowledge a failed platform operation.
+    if (!result.ok) throw new Error("Platform tenant deletion failed; retry shop redaction");
   }
   await prisma.billingState.deleteMany({ where: { shop } });
   await prisma.shopTenant.deleteMany({ where: { shop } });
