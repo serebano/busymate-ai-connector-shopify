@@ -21,8 +21,9 @@ export function isRouteControlFlow(error: unknown): boolean {
  * The frame URL carries `shop`/`host`/`embedded`, so the SDK's embedded document
  * path re-enters its session-token bounce and mints a FRESH token — a client-side
  * `navigate(".")` would run inside a document whose App Bridge provider is gone
- * (the layout that mounts it is the route that errored). Injected for tests.
+ * (the layout that mounts it is the route that errored). Accept no argument:
+ * Polaris passes a click event, which must never be mistaken for a Window.
  */
-export function reloadEmbeddedFrame(win: Pick<Window, "location"> | undefined = typeof window === "undefined" ? undefined : window): void {
-  win?.location.reload();
+export function reloadEmbeddedFrame(): void {
+  if (typeof window !== "undefined") window.location.reload();
 }

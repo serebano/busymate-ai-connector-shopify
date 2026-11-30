@@ -15,6 +15,12 @@ import { embeddedHomeFromSearch } from "./lib/embeddedNavigation";
 // Expose the Shopify API key so App Bridge can initialize from the document head.
 export const loader = () => ({ apiKey: process.env.SHOPIFY_API_KEY || "" });
 
+// This document-level key is constant for the life of the page. Re-fetching it
+// after an action makes a dropped single-fetch request a ROOT route error,
+// bypassing the embedded layout's recoverable error boundary. Initial document
+// loads still run the loader; merchant/session data revalidates in child routes.
+export const shouldRevalidate = () => false;
+
 /**
  * The document shell, shared by the app and the ErrorBoundary (React Router
  * renders both inside Layout). Reads the root loader data defensively: when the
