@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { saveBrandingAndRepublish, validateBranding } from "../app/lib/brandingSave";
+import { brandingFieldErrors, saveBrandingAndRepublish, validateBranding } from "../app/lib/brandingSave";
 import { merchantMessage } from "../app/lib/merchantError";
 
 // #2132 FAIL C — Assistant settings → rename → the storefront widget still
@@ -74,5 +74,17 @@ describe("assistant settings save (#2132 C)", () => {
     const d = deps();
     await saveBrandingAndRepublish(shop, "t_1", { productName: "  Acme  ", assistantName: " Riley " }, d);
     expect(d.setBranding).toHaveBeenCalledWith(shop, "t_1", { productName: "Acme", assistantName: "Riley" });
+  });
+
+  it("refuses an assistant name that says it is Shopify (review 2026-12-02 A5), inline and on the server", async () => {
+    for (const bad of ["Shopify", "Shopify Support 🤖", "my SHOPIFY helper", "Sidekick"]) {
+      expect(brandingFieldErrors({ assistantName: bad, productName: "Acme" }).assistantName).toMatch(/Shopify/);
+      expect(validateBranding({ assistantName: bad, productName: "Acme" })).toMatch(/Shopify/);
+    }
+    expect(brandingFieldErrors({ assistantName: "Riley 🤖", productName: "Acme" })).toEqual({});
+    const d = deps();
+    const out = await saveBrandingAndRepublish(shop, "t_1", { productName: "Acme", assistantName: "Shopify Support" }, d);
+    expect(out.ok).toBe(false);
+    expect(d.setBranding).not.toHaveBeenCalled();
   });
 });

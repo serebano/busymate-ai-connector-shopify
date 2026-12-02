@@ -42,6 +42,13 @@ export interface BrandingSaveResult {
 export const ASSISTANT_NAME_MAX = 40;
 export const PRODUCT_NAME_MAX = 80;
 
+/**
+ * Shopper-facing names must not suggest the assistant IS Shopify (App Store 4.1 / brand
+ * guidelines: no "Shopify" in a merchant's assistant name; independent review 2026-12-02 A5).
+ */
+const RESERVED_NAME = /shopify|sidekick/i;
+const RESERVED_NAME_ERROR = "Use a name without \"Shopify\" or \"Sidekick\", so shoppers don't think they are talking to Shopify.";
+
 /** Field keys match the Assistant settings form (`name=` of each input). */
 export interface BrandingFieldErrors {
   assistantName?: string;
@@ -59,6 +66,7 @@ export function brandingFieldErrors(input: { assistantName: string; productName:
   const errors: BrandingFieldErrors = {};
   if (!assistantName) errors.assistantName = "Enter a name for your assistant.";
   else if (assistantName.length > ASSISTANT_NAME_MAX) errors.assistantName = `Use ${ASSISTANT_NAME_MAX} characters or fewer.`;
+  else if (RESERVED_NAME.test(assistantName)) errors.assistantName = RESERVED_NAME_ERROR;
   if (!productName) errors.displayName = "Enter your store's display name.";
   else if (productName.length > PRODUCT_NAME_MAX) errors.displayName = `Use ${PRODUCT_NAME_MAX} characters or fewer.`;
   return errors;
@@ -72,6 +80,7 @@ export function validateBranding(input: { assistantName: string; productName: st
   if (assistantName.length > ASSISTANT_NAME_MAX || productName.length > PRODUCT_NAME_MAX) {
     return `Names are too long (${ASSISTANT_NAME_MAX} / ${PRODUCT_NAME_MAX} characters).`;
   }
+  if (RESERVED_NAME.test(assistantName)) return RESERVED_NAME_ERROR;
   return null;
 }
 
