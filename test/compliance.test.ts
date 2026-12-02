@@ -40,6 +40,14 @@ describe("GDPR compliance dispatch", () => {
     expect(spies.redactShop).toHaveBeenCalledWith(shop);
   });
 
+  it("shop/redact reports a failed teardown as ok:false with its reason (logged, 500, Shopify retries)", async () => {
+    const { deps, spies } = makeDeps();
+    spies.redactShop.mockRejectedValueOnce(new Error("Platform tenant deletion failed; retry shop redaction: purge refused"));
+    const out = await handleComplianceTopic("SHOP_REDACT", { shop, customerId: null }, deps);
+    expect(out).toMatchObject({ handled: true, action: "redact_shop", ok: false });
+    expect(out.error).toContain("purge refused");
+  });
+
   it("is idempotent for a customer topic with no customer id (no-op success)", async () => {
     const { deps, spies } = makeDeps();
     const out = await handleComplianceTopic("CUSTOMERS_REDACT", { shop, customerId: null }, deps);

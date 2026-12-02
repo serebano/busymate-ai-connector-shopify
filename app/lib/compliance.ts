@@ -69,7 +69,13 @@ export async function handleComplianceTopic(
       return { handled: true, action: "redact_customer", ok: r.ok, error: r.error };
     }
     case "SHOP_REDACT": {
-      await deps.redactShop(subject.shop);
+      // A failed teardown is ok:false WITH its reason (the route logs it and answers 500 so Shopify
+      // retries): a bare throw reached the framework as an anonymous 500 and hid why (#7620).
+      try {
+        await deps.redactShop(subject.shop);
+      } catch (err) {
+        return { handled: true, action: "redact_shop", ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
       return { handled: true, action: "redact_shop", ok: true };
     }
     default:

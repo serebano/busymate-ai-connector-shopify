@@ -460,7 +460,7 @@ export async function onShopRedact(shop: string): Promise<void> {
     const result = await callMcpTool("delete_tenant", { ...proofArgs(shopProof(shop)), confirm: true });
     // Keep the shop mapping until remote erasure succeeds so webhook retries can
     // still find the tenant. Never acknowledge a failed platform operation.
-    if (!result.ok) throw new Error("Platform tenant deletion failed; retry shop redaction");
+    if (!result.ok) throw new Error(`Platform tenant deletion failed; retry shop redaction: ${result.error ?? "unknown error"}`);
   }
   await prisma.billingState.deleteMany({ where: { shop } });
   await prisma.shopTenant.deleteMany({ where: { shop } });
