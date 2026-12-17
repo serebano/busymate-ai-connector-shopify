@@ -30,7 +30,7 @@ official APIs and holds the minimum data needed to run the integration.
   conversation content), the **merchant is the controller** and Busymate AI is a
   **processor** acting on the merchant's instructions.
 
-Busymate AI is operated by **Antreprenor Independent „SERGIU TODERAȘCU”** (a registered sole proprietorship; IDNO 1026023024336), 21/1, apt. 74, Nicolae Dimo str., Chisinau, MD-2068, Republic of Moldova, trading as Busymate AI at busymate.ai.
+Busymate AI is operated by **Antreprenor Independent „SERGIU TODERAȘCU”** (a registered sole proprietorship; IDNO 1026023024336), Nicolae Dimo 21/1, Chișinău, Moldova, trading as Busymate AI at busymate.ai.
 
 Contact: **hi@busymate.ai**.
 
@@ -161,7 +161,7 @@ We will update this policy as the App evolves and post the new effective date he
 
 ## 11. Contact and merchant terms
 
-**Busymate AI** (Antreprenor Independent „SERGIU TODERAȘCU”, 21/1, apt. 74, Nicolae Dimo str., Chisinau, MD-2068, Republic of Moldova) — hi@busymate.ai (we answer privacy requests within 30 days).
+**Busymate AI** (Antreprenor Independent „SERGIU TODERAȘCU”, Nicolae Dimo 21/1, Chișinău, Moldova) — hi@busymate.ai (we answer privacy requests within 30 days).
 
 Merchants: the [Terms of Service & Data Processing Addendum](https://store.busymate.ai/legal/terms)
 sets out our processor obligations to you (roles, security, sub-processors, breach

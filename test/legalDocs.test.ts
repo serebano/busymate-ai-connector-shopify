@@ -133,7 +133,8 @@ describe("F3/F4 red-team 2026-11-26", () => {
     for (const f of ["docs/legal/privacy.md", "docs/legal/terms.md"]) {
       const t = read(f);
       expect(t, f).toContain("SERGIU TODERAȘCU");
-      expect(t, f).toContain("Nicolae Dimo");
+      expect(t, f).toContain("Nicolae Dimo 21/1, Chișinău, Moldova");
+      expect(t, f).not.toMatch(/apt\.? ?74|MD-2068/i);
     }
   });
   it("privacy covers the install-screen data categories", () => {
