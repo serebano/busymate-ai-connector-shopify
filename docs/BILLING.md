@@ -217,6 +217,9 @@ Tests: "lost reply" block in `test/usageBilling.test.ts` (fake Shopify with perm
 - *A 202 is not "billed".* Shopify validates billing events asynchronously; a rejection after 202
   (PERIOD_CLOSED, NO_SUBSCRIPTION, INTERNAL_ERROR …) is visible ONLY in the Dev Dashboard → Logs →
   App billing event (no sync error, no webhook). The quantity check is how it surfaces here.
+- *Unreadable usage.* When Busymate AI's conversations cannot be read, nothing is counted and the
+  cursor stays. After more than 2 runs in a row (paid and Free shops) that raises an alert, so
+  `/api/billing/health` is red; the first readable run clears it. Other holds and alerts stay.
 - *Reconciliation stop.* A delivery whose shop billing state changed between claim and accept was
   already sent to Shopify; it moves to `reconciliation`, is never superseded, and metering for that
   shop stops (alert + Billing banner) until an operator resolves it.
