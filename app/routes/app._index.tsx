@@ -38,6 +38,7 @@ import { FreeLimitBanner } from "../components/FreeLimitBanner";
 import { failClosedClientAction } from "../lib/clientAction";
 import { AppRouteBoundary } from "../components/AppRouteError";
 import { LocalTime } from "../components/LocalTime";
+import { PRIVACY_URL, TERMS_URL } from "../lib/termsNotice";
 
 // Embedded-frame contract (#retrain-500): a failed action FETCH renders an error
 // toast (never the root 500 page), and a route error recovers in-frame.
@@ -278,6 +279,11 @@ export default function Index() {
                   Assistant settings). It answers
                   only from your products, pages and policies, in your shoppers&apos; languages, and takes order actions
                   only with confirmation.
+                </Text>
+                <Text as="p" tone="subdued">
+                  By using the app you agree to our{" "}
+                  <Link url={TERMS_URL} external>Terms and Data Processing Addendum</Link>. See also our{" "}
+                  <Link url={PRIVACY_URL} external>Privacy Policy</Link>.
                 </Text>
                 <List type="number">
                   {steps.map((s) => (

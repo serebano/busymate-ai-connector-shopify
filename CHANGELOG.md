@@ -4,6 +4,21 @@ Newest first. Each entry names the app-repo commit on `main`, the Shopify app ve
 it released (Dev Dashboard → Versions) and the host build serving
 `https://store.busymate.ai`.
 
+## 2026-12-27 — a notice in the app about the changed terms
+
+Connector host only: no Shopify app version. One additive migration (`20261227000500_terms_notice`),
+applied BEFORE the new image starts.
+
+- Shops installed before 28 December 2026 (UTC) see one notice on every admin page until somebody
+  closes it: the terms changed, with the day the changes start for this shop (30 days after the notice
+  was first shown) and a link. Closing hides it and is never an agreement.
+- Home's setup card says that using the app means agreeing to the terms, with the link; Terms and
+  Privacy stand beside the FAQ on every admin page.
+
+## 2026-12-27 — the terms name the check for problems and the safety check
+
+Text only (#166): terms Part B sections 2 and 3, privacy page row "Conversation content".
+
 ## 2026-12-26 — all processes share one access token
 
 Connector host only: no Shopify app version. One additive migration

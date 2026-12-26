@@ -14,6 +14,7 @@ Store privacy disclosures — every control it attests is implemented in code.
 | `Session` | `firstName`, `lastName` | Staff name | **Not stored** (dropped before storage; existing rows scrubbed by migration `20261126130000_session_scrub_staff_names`) | Never read by the app |
 | `Session` | shop, scope, ids | Config | No (non-sensitive) | Session bookkeeping |
 | `ShopTenant` | shop, slug, `bmaiTenantId`, `connectorId` | Config identifiers | No | Map the shop ↔ its bmai tenant |
+| `ShopTenant` | `termsNoticeShownAt`, `termsNoticeClosedAt` | Config dates | No | When the notice about changed terms was first shown and closed in this shop's admin; no person is recorded |
 | `BillingState` | status, plan, ids, cursor | Billing config | No | Merchant billing state (no card data — Shopify Billing holds that) |
 | `BmaiCredential` | `refreshToken` | OAuth refresh token (credential) | **Yes** (AES‑256‑GCM) | Provisioning credential to the bmai control plane |
 | `LaunchKey` | public JWK only | Public key | n/a | Served at `/.well-known/jwks.json` |

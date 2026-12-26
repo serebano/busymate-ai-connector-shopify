@@ -83,6 +83,10 @@ model ShopTenant {
   /// state first so the page does not shift when App Bridge answers (F5, admin
   /// CLS); written only when the answer changes (POST /api/embed-status).
   embedConfirmedAt DateTime? @db.Timestamptz
+  /// The notice about the changed terms (app/lib/termsNotice.ts): first shown = the start of its 30 days;
+  /// closed only hides it and is never an agreement. Each is written once (POST /api/terms-notice).
+  termsNoticeShownAt  DateTime? @db.Timestamptz
+  termsNoticeClosedAt DateTime? @db.Timestamptz
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
