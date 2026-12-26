@@ -15,7 +15,7 @@ account and credentials only you can create. This file is the exact checklist to
 
 ## 0. What's already done (no owner action)
 
-- Managed-install OAuth with **expiring offline tokens + refresh** (#2110; RR 2.1.0) + embedded Polaris/App-Bridge admin; `/auth/login` never 500s.
+- Managed-install OAuth with **expiring offline tokens + refresh** (#2110; RR adapter 4.0.8) + embedded Polaris/App-Bridge admin; `/auth/login` never 500s.
 - The 4 admin pages (Home / Assistant settings / Connector & data / Billing).
 - The per-store **Shopify Admin MCP connector** (`/mcp`): JSON-RPC 2.0, pre-auth
   discovery, fail-closed `tools/call`, 4 access tiers, refund cap, confirm gates.
@@ -126,7 +126,7 @@ read-only check. The GitHub `deploy.yml` workflow does not read this token (it u
 Public apps created after 2026-04-01 must use **expiring** offline access tokens;
 Shopify rejects permanent ones (`403 [API] Non-expiring access tokens are no longer
 accepted`) and the Dev Dashboard shows "Deprecated offline token use detected".
-The app runs `@shopify/shopify-app-react-router` 2.1.0 with
+The app runs `@shopify/shopify-app-react-router` 4.0.8 with
 `future.expiringOfflineAccessTokens: true`: new installs mint a ~1h token + a refresh
 token (both encrypted at rest, `Session.refreshToken` / `refreshTokenExpires`), the
 embedded path refreshes inside `authenticate.admin`, and every background Admin call
@@ -375,7 +375,7 @@ derived-per-connector master and is no longer read by the verifier.
 
 ### 5c. Encryption-at-rest key (`APP_ENCRYPTION_KEY`) 🔒
 
-Credential + PII columns (`Session.accessToken` + `email`, `BmaiCredential.refreshToken`)
+Credential + PII columns (`Session.accessToken` + `email`, `BmaiCredential.refreshToken` + `accessToken`)
 are AES-256-GCM encrypted at the app layer (`app/lib/fieldCipher.ts`). Set a 32-byte
 key on the host — `openssl rand -base64 32` — as `APP_ENCRYPTION_KEY`. Value-blind;
 never logged. UNSET or malformed ⇒ sensitive writes are refused in production. Outside production, an unset key permits the credential-free dev/CI path;

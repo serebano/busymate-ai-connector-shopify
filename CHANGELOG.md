@@ -4,6 +4,10 @@ Newest first. Each entry names the app-repo commit on `main`, the Shopify app ve
 it released (Dev Dashboard → Versions) and the host build serving
 `https://store.busymate.ai`.
 
+## 2026-12-26 — Shopify packages updated
+
+Connector host only: no Shopify app version, no migration.
+
 ## 2026-12-26 — all processes share one access token
 
 Connector host only: no Shopify app version. One additive migration

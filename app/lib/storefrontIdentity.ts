@@ -1,11 +1,12 @@
-import crypto from "node:crypto";
+import "@shopify/shopify-api/adapters/node";
+import { ApiVersion, LogSeverity, shopifyApi } from "@shopify/shopify-api";
 
 /**
  * Verify a storefront caller and extract the logged-in customer.
  *
  * The theme app extension calls /identity through the Shopify App Proxy, which
  * appends `logged_in_customer_id`, `shop`, `timestamp`, and an HMAC `signature`
- * over the sorted query params (keyed by the app SECRET). We MUST verify that
+ * (keyed by the app SECRET). We MUST verify that
  * signature before trusting the customer id — otherwise anyone could claim any
  * customer. Guests arrive with an empty `logged_in_customer_id`.
  *
@@ -18,27 +19,28 @@ export interface VerifiedCustomer {
 
 const APP_SECRET = process.env.SHOPIFY_API_SECRET || "";
 
-/**
- * Verify a Shopify App Proxy HMAC signature (constant-time). Pure + secret is
- * injected so it is unit-testable with known vectors. The signature is the hex
- * HMAC-SHA256 of the sorted, concatenated `key=value` params (excluding
- * `signature`), keyed by the app secret. A missing signature/secret fails closed.
- */
-export function verifyAppProxyHmac(url: URL, secret: string): boolean {
-  const signature = url.searchParams.get("signature");
-  if (!signature || !secret) return false;
-  const params: string[] = [];
-  for (const [key, value] of url.searchParams) {
-    if (key === "signature") continue;
-    params.push(`${key}=${value}`);
+/** One library instance per secret. Only its signature check is used, so the other values are never sent. */
+const checkers = new Map<string, ReturnType<typeof shopifyApi>["utils"]>();
+function checker(secret: string) {
+  let utils = checkers.get(secret);
+  if (!utils) {
+    utils = shopifyApi({
+      apiKey: "app-proxy-check", apiSecretKey: secret, apiVersion: ApiVersion.July26,
+      hostName: "store.busymate.ai", isEmbeddedApp: true, logger: { level: LogSeverity.Error },
+    }).utils;
+    checkers.set(secret, utils);
   }
-  params.sort();
-  const digest = crypto
-    .createHmac("sha256", secret)
-    .update(params.join(""))
-    .digest("hex");
+  return utils;
+}
+
+/**
+ * Verify a Shopify App Proxy signature with Shopify's own check. A missing
+ * signature or secret fails closed.
+ */
+export async function verifyAppProxyHmac(url: URL, secret: string): Promise<boolean> {
+  if (!secret) return false;
   try {
-    return crypto.timingSafeEqual(Buffer.from(digest), Buffer.from(signature));
+    return await checker(secret).validateHmac(url.searchParams, { signator: "appProxy" });
   } catch {
     return false;
   }
@@ -46,7 +48,7 @@ export function verifyAppProxyHmac(url: URL, secret: string): boolean {
 
 export async function verifyStorefrontCustomer(request: Request): Promise<VerifiedCustomer | null> {
   const url = new URL(request.url);
-  if (!verifyAppProxyHmac(url, APP_SECRET)) return null; // fail-closed
+  if (!(await verifyAppProxyHmac(url, APP_SECRET))) return null; // fail-closed
   const shop = url.searchParams.get("shop");
   const customerId = url.searchParams.get("logged_in_customer_id");
   if (!shop || !customerId) return null; // guest or unauthenticated

@@ -15,6 +15,7 @@ Store privacy disclosures — every control it attests is implemented in code.
 | `Session` | shop, scope, ids | Config | No (non-sensitive) | Session bookkeeping |
 | `ShopTenant` | shop, slug, `bmaiTenantId`, `connectorId` | Config identifiers | No | Map the shop ↔ its bmai tenant |
 | `BillingState` | status, plan, ids, cursor | Billing config | No | Merchant billing state (no card data — Shopify Billing holds that) |
+| `BmaiCredential` | `accessToken` | OAuth access token (credential), valid 1 h | **Yes** (AES‑256‑GCM) | Shared by the app's processes; replaced at each renewal |
 | `BmaiCredential` | `refreshToken` | OAuth refresh token (credential) | **Yes** (AES‑256‑GCM) | Provisioning credential to the bmai control plane |
 | `LaunchKey` | public JWK only | Public key | n/a | Served at `/.well-known/jwks.json` |
 

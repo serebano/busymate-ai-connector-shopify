@@ -12,7 +12,7 @@ async function bundleBoundary(keepNames: boolean | undefined) {
       contents: `
         import { UNSAFE_ErrorResponseImpl } from 'react-router';
         import { errorBoundary } from './node_modules/@shopify/shopify-app-react-router/dist/esm/server/boundary/error.mjs';
-        const response = new UNSAFE_ErrorResponseImpl(200, '', '<script>fixture recovery</script>', false);
+        const response = new UNSAFE_ErrorResponseImpl(200, 'Shopify-App-Bridge', '<script>fixture recovery</script>', false);
         let recovered = false;
         try { recovered = errorBoundary(response).props.dangerouslySetInnerHTML.__html === response.data; } catch {}
         let unknownRethrown = false;
@@ -25,7 +25,7 @@ async function bundleBoundary(keepNames: boolean | undefined) {
     bundle: true, minify: true, keepNames, platform: "browser", format: "iife", write: false,
     define: { "process.env.NODE_ENV": '"production"' },
   });
-  const context = { TextEncoder, TextDecoder, result: undefined };
+  const context = { TextEncoder, TextDecoder, URL, result: undefined };
   runInNewContext(result.outputFiles[0].text, context);
   return context.result;
 }

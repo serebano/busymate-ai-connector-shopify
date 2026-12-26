@@ -12,6 +12,8 @@ import { verifyAppProxyHmac } from "../app/lib/storefrontIdentity";
 // secret scanners quiet on this public repo.
 const SECRET = "example-app-proxy-shared-secret-not-real";
 
+const now = () => String(Math.floor(Date.now() / 1000));
+
 function signedUrl(
   params: Record<string, string>,
   secret = SECRET,
@@ -28,29 +30,33 @@ function signedUrl(
 }
 
 describe("App Proxy HMAC verification", () => {
-  it("accepts a correctly signed request", () => {
-    const url = signedUrl({ shop: "acme.myshopify.com", logged_in_customer_id: "42", timestamp: "1700000000" });
-    expect(verifyAppProxyHmac(url, SECRET)).toBe(true);
+  it("accepts a correctly signed request", async () => {
+    const url = signedUrl({ shop: "acme.myshopify.com", logged_in_customer_id: "42", timestamp: now() });
+    expect(await verifyAppProxyHmac(url, SECRET)).toBe(true);
   });
 
-  it("rejects a tampered param (signature no longer matches)", () => {
-    const url = signedUrl({ shop: "acme.myshopify.com", logged_in_customer_id: "42", timestamp: "1700000000" });
+  it("rejects a tampered param (signature no longer matches)", async () => {
+    const url = signedUrl({ shop: "acme.myshopify.com", logged_in_customer_id: "42", timestamp: now() });
     url.searchParams.set("logged_in_customer_id", "99"); // tamper after signing
-    expect(verifyAppProxyHmac(url, SECRET)).toBe(false);
+    expect(await verifyAppProxyHmac(url, SECRET)).toBe(false);
   });
 
-  it("rejects a wrong secret", () => {
-    const url = signedUrl({ shop: "acme.myshopify.com", logged_in_customer_id: "42" });
-    expect(verifyAppProxyHmac(url, "wrong_secret")).toBe(false);
+  it("rejects a wrong secret", async () => {
+    const url = signedUrl({ shop: "acme.myshopify.com", logged_in_customer_id: "42", timestamp: now() });
+    expect(await verifyAppProxyHmac(url, "wrong_secret")).toBe(false);
   });
 
-  it("fails closed with no signature present", () => {
+  it("fails closed with no signature present", async () => {
     const url = new URL("https://shopify.busymate.ai/identity?shop=acme.myshopify.com");
-    expect(verifyAppProxyHmac(url, SECRET)).toBe(false);
+    expect(await verifyAppProxyHmac(url, SECRET)).toBe(false);
   });
 
-  it("fails closed with an empty secret", () => {
-    const url = signedUrl({ shop: "acme.myshopify.com" });
-    expect(verifyAppProxyHmac(url, "")).toBe(false);
+  it("fails closed with an empty secret", async () => {
+    const url = signedUrl({ shop: "acme.myshopify.com", timestamp: now() });
+    expect(await verifyAppProxyHmac(url, "")).toBe(false);
+  });
+
+  it("accepts a guest and an extra parameter from the shop's page", async () => {
+    expect(await verifyAppProxyHmac(signedUrl({ shop: "acme.myshopify.com", logged_in_customer_id: "", path_prefix: "/apps/x", lang: "de", timestamp: now() }), SECRET)).toBe(true);
   });
 });
