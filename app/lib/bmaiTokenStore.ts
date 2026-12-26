@@ -1,5 +1,5 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { BmaiCredentialError, type TokenStore } from "./bmaiToken";
+import { BmaiCredentialError, RENEWAL_REFUSED, RENEWAL_TEMPORARY, type TokenStore } from "./bmaiToken";
 
 type CredentialDatabase = Pick<Prisma.TransactionClient, "bmaiCredential">;
 type Database = Pick<PrismaClient, "bmaiCredential" | "$transaction">;
@@ -12,53 +12,66 @@ interface Cipher {
 export function createPrismaTokenStore(db: Database, id: string, cipher: Cipher): TokenStore {
   const scoped = (client: CredentialDatabase): TokenStore => {
     let loadedCiphertext: string | null = null;
-    let attempt: Date | null = null;
+    let active = false;
+    // The stored token is the identity of an attempt: a credential replaced meanwhile
+    // (by a restore, or by a process that finished first) no longer matches.
+    const own = () => ({ id, refreshToken: loadedCiphertext! });
     return {
       load: async () => {
         const row = await client.bmaiCredential.findUnique({ where: { id } });
-        if (row?.refreshPendingAt) {
-          throw new BmaiCredentialError("Busymate AI credential renewal was interrupted; restore the connection before retrying");
-        }
+        if (row?.refreshRefusedAt) throw new BmaiCredentialError(RENEWAL_REFUSED, "refused");
+        // A pending marker is an interrupted renewal. The caller holds the lock, so nobody
+        // is still working on it: take it over with the same token.
         loadedCiphertext = row?.refreshToken ?? null;
         return row ? { clientId: row.clientId, refreshToken: cipher.decrypt(row.refreshToken) } : null;
       },
       save: async (value) => {
-        if (!attempt || !loadedCiphertext) throw new BmaiCredentialError("Busymate AI credential renewal has no active attempt");
+        if (!active || !loadedCiphertext) throw new BmaiCredentialError("Busymate AI credential renewal has no active attempt");
         const refreshToken = cipher.encrypt(value.refreshToken);
         const saved = await client.bmaiCredential.updateMany({
-          where: { id, refreshPendingAt: attempt, refreshToken: loadedCiphertext, clientId: value.clientId },
+          where: { ...own(), clientId: value.clientId, refreshPendingAt: { not: null } },
           data: { refreshToken, refreshPendingAt: null },
         });
-        if (saved.count !== 1) throw new BmaiCredentialError("Busymate AI credential changed during renewal; restore the connection before retrying");
+        if (saved.count !== 1) throw new BmaiCredentialError(RENEWAL_TEMPORARY, "temporary");
       },
       beginRefresh: async (value) => {
-        const refreshPendingAt = new Date();
         if (loadedCiphertext) {
-          const marked = await client.bmaiCredential.updateMany({
-            where: { id, refreshPendingAt: null, refreshToken: loadedCiphertext, clientId: value.clientId },
-            data: { refreshPendingAt },
-          });
-          if (marked.count !== 1) throw new BmaiCredentialError("Busymate AI credential changed before renewal; retry the connection");
+          const where = { ...own(), clientId: value.clientId };
+          // Keep the FIRST marker's time: its age is what the health check alarms on.
+          await client.bmaiCredential.updateMany({ where: { ...where, refreshPendingAt: null }, data: { refreshPendingAt: new Date() } });
+          const marked = await client.bmaiCredential.count({ where: { ...where, refreshPendingAt: { not: null } } });
+          if (marked !== 1) throw new BmaiCredentialError(RENEWAL_TEMPORARY, "temporary");
         } else {
           const refreshToken = cipher.encrypt(value.refreshToken);
-          await client.bmaiCredential.create({ data: { id, clientId: value.clientId, refreshToken, refreshPendingAt } });
+          await client.bmaiCredential.create({ data: { id, clientId: value.clientId, refreshToken, refreshPendingAt: new Date() } });
           loadedCiphertext = refreshToken;
         }
-        attempt = refreshPendingAt;
+        active = true;
+      },
+      markRefused: async () => {
+        if (!active || !loadedCiphertext) return;
+        await client.bmaiCredential.updateMany({ where: own(), data: { refreshRefusedAt: new Date() } });
       },
     };
   };
   return {
     ...scoped(db),
     withLock: (run) => db.$transaction(async (tx) => {
-      // Bound lock wait and HTTP refresh (10s in bmaiToken) below the 30s transaction.
-      // xact locks release on commit/rollback or connection loss, including process exit.
+      // The lock wait (10 s) and one renewal (three tries, 25 s at most, bmaiToken) fit in the
+      // 45 s transaction. xact locks release on commit, rollback or connection loss,
+      // including process exit.
       await tx.$executeRaw`SET LOCAL lock_timeout = '10000ms'`;
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`busymate-ai-shopify:oauth:${id}`}, 0))::text`;
+      try {
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`busymate-ai-shopify:oauth:${id}`}, 0))::text`;
+      } catch (err) {
+        // 55P03: another process is still renewing. Its result is there on the next try.
+        if (String((err as { meta?: { code?: unknown } }).meta?.code) === "55P03") throw new BmaiCredentialError(RENEWAL_TEMPORARY, "temporary");
+        throw err;
+      }
       // Deliberately use a separate app-DB connection: the attempt marker must
       // COMMIT before OAuth consumes the token and survive rollback/process exit.
       // The advisory transaction owns only the lock, never the credential writes.
       return run(scoped(db));
-    }, { maxWait: 10_000, timeout: 30_000 }),
+    }, { maxWait: 10_000, timeout: 45_000 }),
   };
 }

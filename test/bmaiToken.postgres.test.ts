@@ -20,7 +20,12 @@ describe.skipIf(!databaseUrl)("management OAuth across actual worker processes a
   let address: string;
   let scopedUrl: string;
   let sequence = 0;
-  let dropResponse = false;
+  /** The platform's rule: the just-spent token gets the identical pair again while the grace lasts. */
+  let last: { spent: string; body: string } | null = null;
+  const presented: string[] = [];
+  /** What happens to coming requests: the edge answers 502, or the answer is held back after the grant. */
+  let fault: "none" | "edge-502" | "hold-answer" = "none";
+  let onRequest: (() => void) | null = null;
 
   beforeAll(async () => {
     admin = new PrismaClient({ datasourceUrl: databaseUrl });
@@ -29,24 +34,29 @@ describe.skipIf(!databaseUrl)("management OAuth across actual worker processes a
     url.searchParams.set("schema", schema);
     scopedUrl = url.href;
     db = new PrismaClient({ datasourceUrl: scopedUrl });
-    await db.$executeRawUnsafe('CREATE TABLE "BmaiCredential" (id text PRIMARY KEY, "clientId" text NOT NULL, "refreshToken" text NOT NULL, "refreshPendingAt" timestamptz, "updatedAt" timestamp NOT NULL DEFAULT now())');
+    await db.$executeRawUnsafe('CREATE TABLE "BmaiCredential" (id text PRIMARY KEY, "clientId" text NOT NULL, "refreshToken" text NOT NULL, "refreshPendingAt" timestamptz, "refreshRefusedAt" timestamptz, "updatedAt" timestamp NOT NULL DEFAULT now())');
     await db.bmaiCredential.create({ data: { id: "mgmt", clientId: "test-client", refreshToken: `test:${nextRefresh}` } });
     issuer = createServer(async (req, res) => {
       let body = "";
       for await (const chunk of req) body += String(chunk);
       const input = new URLSearchParams(body);
       res.setHeader("content-type", "application/json");
-      if (input.get("refresh_token") !== nextRefresh) {
+      const token = input.get("refresh_token")!;
+      if (fault === "edge-502") { res.writeHead(502).end("bad gateway"); onRequest?.(); return; }
+      presented.push(token);
+      if (token === nextRefresh) {
+        const number = ++grants;
+        nextRefresh = `refresh-${number}`;
+        last = { spent: token, body: JSON.stringify({ access_token: `access-${number}`, refresh_token: nextRefresh, expires_in: 3600 }) };
+      } else if (token !== last?.spent) {
         rejected++;
         res.writeHead(400).end(JSON.stringify({ error: "invalid_grant" }));
         return;
       }
-      const number = ++grants;
-      nextRefresh = `refresh-${number}`;
-      if (dropResponse) { res.destroy(); return; }
+      if (fault === "hold-answer") { onRequest?.(); return; }
       // Keep the transaction open across a real network round-trip while the other worker waits.
       await new Promise(resolve => setTimeout(resolve, 30));
-      res.end(JSON.stringify({ access_token: `access-${number}`, refresh_token: nextRefresh, expires_in: 3600 }));
+      res.end(last!.body);
     });
     issuer.listen(0, "127.0.0.1");
     await once(issuer, "listening");
@@ -55,12 +65,12 @@ describe.skipIf(!databaseUrl)("management OAuth across actual worker processes a
 
   afterAll(async () => {
     await Promise.all(children.map(async child => {
-      if (child.exitCode !== null) return;
+      if (child.exitCode !== null || child.signalCode !== null) return;
       const exited = once(child, "exit");
       child.kill();
       await exited;
     }));
-    if (issuer) await new Promise<void>(resolve => issuer.close(() => resolve()));
+    if (issuer) { issuer.closeAllConnections(); await new Promise<void>(resolve => issuer.close(() => resolve())); }
     await db?.$disconnect();
     if (admin) {
       await admin.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
@@ -108,29 +118,80 @@ describe.skipIf(!databaseUrl)("management OAuth across actual worker processes a
     expect(rejected).toBe(0);
   }, 20_000);
 
-  it("refuses a fresh process after the remote grant succeeds but the response is lost", async () => {
+  const row = () => db.bmaiCredential.findUniqueOrThrow({ where: { id: "mgmt" } });
+
+  /** Start a renewal, and kill the process with SIGKILL at the moment the request reached the server. */
+  async function cutDuring(kind: "edge-502" | "hold-answer") {
+    const child = await worker();
+    const reached = new Promise<void>(resolve => { onRequest = resolve; });
+    fault = kind;
+    void get(child).catch(() => {});
+    await reached;
+    const exited = once(child, "exit");
+    child.kill("SIGKILL");
+    await exited;
+    fault = "none";
+    onRequest = null;
+  }
+
+  it("an old marker, two web processes and the worker start together: the stored token is presented once", async () => {
+    const stored = nextRefresh;
+    // Exactly what production held from 2026-12-07: a marker, and a token that never arrived.
+    await db.bmaiCredential.update({ where: { id: "mgmt" }, data: { refreshPendingAt: new Date("2026-12-07T12:17:03.205Z") } });
+    const all = await Promise.all([worker(), worker(), worker()]);
+    presented.length = 0;
+    const tokens = await Promise.all(all.map(child => get(child)));
+    expect(new Set(tokens).size).toBe(3);
+    expect(presented.filter(token => token === stored)).toHaveLength(1);
+    expect(new Set(presented).size).toBe(3);
+    expect(rejected).toBe(0);
+    expect(await row()).toMatchObject({ refreshToken: `test:${nextRefresh}`, refreshPendingAt: null, refreshRefusedAt: null });
+  }, 30_000);
+
+  it.each(["edge-502", "hold-answer"] as const)("a process killed during the renewal (%s) is healed by the next one", async (kind) => {
     const before = grants;
-    dropResponse = true;
-    try {
-      await expect(get(await worker())).rejects.toThrow();
-    } finally { dropResponse = false; }
-    expect(grants).toBe(before + 1);
-    expect((await db.bmaiCredential.findUniqueOrThrow({ where: { id: "mgmt" } })).refreshPendingAt).not.toBeNull();
-    await expect(get(await worker())).rejects.toThrow("renewal was interrupted");
+    await cutDuring(kind);
+    const marker = (await row()).refreshPendingAt;
+    expect(marker).not.toBeNull();
+    expect(grants).toBe(before + (kind === "hold-answer" ? 1 : 0));
+    // hold-answer: the token is spent and its answer lost. The same pair comes back, no second grant.
+    expect(await get(await worker())).toBe(`access-${before + 1}`);
     expect(grants).toBe(before + 1);
     expect(rejected).toBe(0);
-  }, 20_000);
+    expect(await row()).toMatchObject({ refreshToken: `test:${nextRefresh}`, refreshPendingAt: null });
+  }, 30_000);
 
-  it("keeps the committed attempt marker when saving the rotated credential fails", async () => {
-    // Synthetic recovery between failure cases; only this disposable test credential.
-    await db.bmaiCredential.update({ where: { id: "mgmt" }, data: { refreshToken: `test:${nextRefresh}`, refreshPendingAt: null } });
+  it("keeps the first marker's time while the edge stays dead", async () => {
+    const first = new Date("2026-12-07T12:17:03.205Z");
+    await db.bmaiCredential.update({ where: { id: "mgmt" }, data: { refreshPendingAt: first } });
+    await cutDuring("edge-502");
+    expect((await row()).refreshPendingAt).toEqual(first);
+    await get(await worker());
+    expect((await row()).refreshPendingAt).toBeNull();
+  }, 30_000);
+
+  it("heals after saving the rotated credential failed", async () => {
     await db.$executeRawUnsafe(`CREATE FUNCTION reject_rotation_save() RETURNS trigger AS $$ BEGIN IF NEW."refreshPendingAt" IS NULL THEN RAISE EXCEPTION 'synthetic save failure'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql`);
     await db.$executeRawUnsafe('CREATE TRIGGER reject_rotation_save BEFORE UPDATE ON "BmaiCredential" FOR EACH ROW EXECUTE FUNCTION reject_rotation_save()');
     const before = grants;
-    await expect(get(await worker())).rejects.toThrow("could not be saved");
-    expect(grants).toBe(before + 1);
-    await expect(get(await worker())).rejects.toThrow("renewal was interrupted");
+    await expect(get(await worker())).rejects.toThrow("Please try again in a minute");
+    expect((await row()).refreshPendingAt).not.toBeNull();
+    await db.$executeRawUnsafe('DROP TRIGGER reject_rotation_save ON "BmaiCredential"');
+    expect(await get(await worker())).toBe(`access-${before + 1}`);
     expect(grants).toBe(before + 1);
     expect(rejected).toBe(0);
-  }, 20_000);
+  }, 30_000);
+
+  it("a token spent too long ago is refused once, recorded, and a restore works without a restart", async () => {
+    await db.bmaiCredential.update({ where: { id: "mgmt" }, data: { refreshToken: "test:spent-long-ago", refreshPendingAt: new Date() } });
+    const [web, other] = await Promise.all([worker(), worker()]);
+    await expect(get(web)).rejects.toThrow("has to be restored by our team");
+    await expect(get(web)).rejects.toThrow("has to be restored by our team");
+    await expect(get(other)).rejects.toThrow("has to be restored by our team");
+    expect(rejected).toBe(1);
+    expect((await row()).refreshRefusedAt).not.toBeNull();
+    await db.bmaiCredential.update({ where: { id: "mgmt" }, data: { refreshToken: `test:${nextRefresh}`, refreshPendingAt: null, refreshRefusedAt: null } });
+    expect(await get(web)).toBe(`access-${grants}`);
+    rejected = 0;
+  }, 30_000);
 });
