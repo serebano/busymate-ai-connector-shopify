@@ -34,7 +34,7 @@ describe("parking a shop", () => {
     const f = vi.fn(async () => ok()); vi.stubGlobal("fetch", f);
     expect(await parkShop(shop, { apply: true })).toEqual({ ok: true, done: true });
     expect(m.updateMany).toHaveBeenCalledWith({ where: { shop, OR: [{ inactiveAt: null }, { inactiveReason: "parked" }] }, data: { provisionState: "suspended", inactiveAt: expect.any(Date), inactiveReason: "parked" } });
-    expect(m.cancelReingest).toHaveBeenCalledWith(shop);
+    expect(m.cancelReingest, "its SQL marks the row as uninstalled").not.toHaveBeenCalled();
     expect((f.mock.calls as unknown as [string, { body: string }][]).map(([, i]) => JSON.parse(i.body).params.name)).toEqual(["suspend_tenant"]);
     expect(m.deleteSessions).not.toHaveBeenCalled(); expect(m.deleteTenant).not.toHaveBeenCalled();
   });

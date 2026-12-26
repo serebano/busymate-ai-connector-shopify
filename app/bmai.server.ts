@@ -470,8 +470,9 @@ export async function parkShop(shop: string, opts: { withPlan?: boolean; apply?:
   const refusal = parkRefusal(await prisma.shopTenant.findUnique({ where: { shop }, select: PARK_SELECT }), opts);
   if (refusal) return { ok: false, done: false, reason: refusal };
   if (!opts.apply) return { ok: true, done: false };
-  const { cancelReingest } = await import("./lib/ingest");
-  const stopped = await stopShop(shop, PARKED, () => cancelReingest(shop));
+  // Not `cancelReingest`: its SQL writes the row's reason as "uninstalled". The mark alone stops the queue: no
+  // training is taken, kept or added for an inactive shop, and what waits runs when it comes back.
+  const stopped = await stopShop(shop, PARKED, async () => {});
   return stopped ? { ok: true, done: true } : { ok: false, done: false, reason: "uninstalled meanwhile" };
 }
 
