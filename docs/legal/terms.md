@@ -10,7 +10,7 @@
 
 # Busymate AI for Shopify — Terms of Service & Data Processing Addendum
 
-**Effective date:** December 27, 2026
+**Effective date:** December 27, 2026. For shops that installed the App before this date, the changes in Part B, sections 2 and 3, apply 30 days after we announce them in the App.
 
 These terms ("Terms") govern the **Busymate AI for Shopify** app ("the App") that
 **Busymate AI** ("we", "us"), operated by Antreprenor Independent „SERGIU TODERAȘCU” (a registered sole proprietorship; IDNO 1026023024336), 21/1, apt. 74, Nicolae Dimo str., Chisinau, MD-2068, Republic of Moldova, provides to the Shopify merchant who installs it ("you",
