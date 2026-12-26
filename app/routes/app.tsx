@@ -6,11 +6,14 @@ import enPolarisTranslations from "@shopify/polaris/locales/en.json";
 import { NavMenu } from "@shopify/app-bridge-react";
 import polarisStyles from "@shopify/polaris/build/esm/styles.css?url";
 import { authenticate } from "../shopify.server";
+import prisma from "../db.server";
 import { PolarisLink } from "../components/PolarisLink";
 import { AppRouteErrorView } from "../components/AppRouteError";
 import { EmbeddedNavigationContext } from "../components/EmbeddedNavigation";
 import { AdminLoadingBar } from "../components/AdminLoadingBar";
 import { AppBridgeNavigation } from "../components/AppBridgeNavigation";
+import { TermsNoticeBanner } from "../components/TermsNoticeBanner";
+import { PRIVACY_URL, TERMS_URL, termsNoticeFor } from "../lib/termsNotice";
 import { describeTransportError } from "../lib/clientAction";
 import { embeddedAppUrl, embeddedNavigationForShop } from "../lib/embeddedNavigation";
 import { isRouteControlFlow, reloadEmbeddedFrame } from "../lib/layoutError";
@@ -20,7 +23,11 @@ export const links = () => [{ rel: "stylesheet", href: polarisStyles }];
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
-  return { navigation: embeddedNavigationForShop(session.shop) };
+  // A notice must never take the admin down: unreadable = not shown this time.
+  const row = await prisma.shopTenant
+    .findUnique({ where: { shop: session.shop }, select: { createdAt: true, termsNoticeShownAt: true, termsNoticeClosedAt: true } })
+    .catch(() => null);
+  return { navigation: embeddedNavigationForShop(session.shop), termsNotice: termsNoticeFor(row, new Date()) };
 };
 
 // Accessibility (WCAG 2.4.2, axe document-title): the embedded document names
@@ -28,7 +35,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 export const meta: MetaFunction = ({ location }) => [{ title: adminDocumentTitle(location.pathname) }];
 
 export default function App() {
-  const { navigation } = useLoaderData<typeof loader>();
+  const { navigation, termsNotice } = useLoaderData<typeof loader>();
   const { pathname } = useLocation();
   // App Bridge itself loads ONCE, first in <head> (root.tsx); no AppProvider
   // here — it would load app-bridge.js a second time plus the unused
@@ -57,6 +64,7 @@ export default function App() {
             visually hidden: same words, no second title on screen. */}
         <main>
           <Text as="h1" visuallyHidden>{adminPageTitle(pathname)}</Text>
+          <TermsNoticeBanner notice={termsNotice} />
           <Outlet />
         </main>
         {/* F4 (red-team 2026-11-26): a support path on every admin page. */}
@@ -66,6 +74,8 @@ export default function App() {
               <Text as="span" tone="subdued">Help &amp; support:</Text>
               <PLink url="mailto:hi@busymate.ai" external>hi@busymate.ai</PLink>
               <PLink url="https://store.busymate.ai/legal/faq" external>FAQ</PLink>
+              <PLink url={TERMS_URL} external>Terms</PLink>
+              <PLink url={PRIVACY_URL} external>Privacy</PLink>
             </InlineStack>
           </Box>
         </footer>
