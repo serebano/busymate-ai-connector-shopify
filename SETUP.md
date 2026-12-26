@@ -290,14 +290,21 @@ each rotation to the `BmaiCredential` table (store wins over the env seed).
 The web process and background workers serialize each refresh with an app-database
 advisory transaction lock, then reload the current credential before using it. A
 `refreshPendingAt` attempt marker commits before the OAuth request; only saving its
-renewed credential clears it. An interrupted request or failed save stops subsequent
-refreshes, including after restart, until connection recovery. The lock and journal
+renewed credential clears it. An interrupted renewal heals by itself: the next one
+takes the marker over under the lock and presents the SAME stored token. The platform
+answers that safely (a token that never arrived renews normally; a spent one gets the
+identical pair for 60 s and one recovery within 24 h). One renewal makes at most three
+requests, then the process stays quiet for 10 to 60 s. If the platform REFUSES the token
+(spent longer ago, revoked, or older than 30 days), `refreshRefusedAt` is set, nothing
+presents it again, and a person has to restore the credential. `GET /api/setup/health`
+turns 503 for a refused credential, a renewal interrupted for over 10 minutes, or a shop
+whose setup failed or hangs. The lock and journal
 use separate app-DB connections (the pool needs at least two); the journal must survive
 lock-transaction rollback. Updating only the env seed does not replace an existing stored
-credential: recovery must update the app-owned encrypted credential and restart its
-consumers together, clearing `refreshPendingAt` with the recovered credential. Apply
+credential: a restore replaces the app-owned encrypted credential and clears
+`refreshPendingAt` and `refreshRefusedAt` in the same write; no restart is needed. Apply
 the additive credential migration before starting this version. Integration tests use a dedicated disposable Postgres via
-`SHOPIFY_TOKEN_TEST_DATABASE_URL`; CI runs two real worker processes against it.
+`SHOPIFY_TOKEN_TEST_DATABASE_URL`; CI runs real worker processes against it, and kills them during a renewal.
 
 **⚠️ The provisioner identity is a PLATFORM OPERATOR** (`profiles.role='admin'`). The
 tenant-management tools authorize only a platform-operator OR a tenant's own

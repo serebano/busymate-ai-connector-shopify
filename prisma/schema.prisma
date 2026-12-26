@@ -123,6 +123,8 @@ model BmaiCredential {
   clientId     String
   refreshToken String
   refreshPendingAt DateTime? @db.Timestamptz
+  /// The sign-in server refused the stored token: a person must restore the credential.
+  refreshRefusedAt DateTime? @db.Timestamptz
   updatedAt    DateTime @updatedAt
 }
 

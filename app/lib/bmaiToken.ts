@@ -20,6 +20,15 @@
  * store ALWAYS wins over the env seed once populated, so the (now-stale) seed is a
  * one-time bootstrap. Secrets are value-blind: never logged or returned.
  *
+ * INTERRUPTED RENEWAL (incident 2026-12-07: one 502 stopped every setup for 19 days).
+ * A renewal without a saved answer is repeated with the SAME stored token, under the
+ * same cross-process lock. That is safe because of the platform's rotation rules
+ * (busymate-ai-src supabase/functions/_shared/mcp/refreshRotation.ts):
+ *   - the token never arrived there       -> a normal renewal;
+ *   - it was spent, the answer was lost   -> the identical pair again for 60 s, and one
+ *     recovery within 24 h while the lost pair was never used (we never expose it unsaved);
+ *   - spent longer ago, revoked, expired  -> refused. Only then a person has to restore the
+ *     credential: the refusal is recorded and that token is never presented again.
  */
 
 export interface StoredRefresh {
@@ -33,6 +42,8 @@ export interface TokenStore {
   save: (v: StoredRefresh) => Promise<void>;
   /** Commit an attempt marker before the remote grant; save clears it on success. */
   beginRefresh?: (credential: StoredRefresh) => Promise<void>;
+  /** Record that the sign-in server refused the stored token; load then throws `refused`. */
+  markRefused?: () => Promise<void>;
   /** Serialize reload → refresh → save across processes; resolves after commit. */
   withLock?: <T>(run: (store: TokenStore) => Promise<T>) => Promise<T>;
 }
@@ -49,6 +60,8 @@ export interface TokenProviderDeps {
   store?: TokenStore;
   fetchImpl?: typeof fetch;
   now?: () => number;
+  /** Wait between tries inside one renewal (injectable for tests). */
+  sleep?: (ms: number) => Promise<void>;
   /** Seconds of head-room before expiry to pre-refresh (default 120). */
   skewSeconds?: number;
 }
@@ -63,13 +76,31 @@ export interface TokenProvider {
   invalidate: (staleToken?: string) => void;
 }
 
-export class BmaiCredentialError extends Error {}
+/** `temporary`: trying again can work. `refused`: a person must restore the credential. */
+export class BmaiCredentialError extends Error {
+  constructor(message: string, readonly kind: "temporary" | "refused" | "config" = "config") {
+    super(message);
+  }
+}
+
+export const RENEWAL_TEMPORARY = "Busymate AI could not be reached to finish this step. Please try again in a minute.";
+export const RENEWAL_REFUSED = "This app's access to Busymate AI has to be restored by our team. Please email hi@busymate.ai.";
+
+/** OAuth answers that mean "this token will never work again" (RFC 6749 section 5.2). */
+const REFUSED_CODES = new Set(["invalid_grant", "invalid_client", "unauthorized_client"]);
+
+/** Waits before the 2nd and 3rd try. With the request limit, one renewal stays under the store's 30 s lock. */
+const RETRY_DELAYS_MS = [1_000, 3_000];
+const REQUEST_TIMEOUT_MS = 7_000;
+/** After a failed renewal this process stays quiet: 10 s, 20 s, 40 s, then 60 s. */
+const backoffMs = (failures: number) => Math.min(60_000, 10_000 * 2 ** (failures - 1));
 
 const tokenEndpoint = (mcpUrl: string) => `${mcpUrl.replace(/\/+$/, "")}/token`;
 
 export function createTokenProvider(deps: TokenProviderDeps): TokenProvider {
   const fetchImpl = deps.fetchImpl ?? fetch;
   const now = deps.now ?? Date.now;
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const skewMs = (deps.skewSeconds ?? 120) * 1000;
 
   let cached: { token: string; expMs: number } | null = null;
@@ -79,39 +110,53 @@ export function createTokenProvider(deps: TokenProviderDeps): TokenProvider {
       ? { clientId: deps.seedClientId, refreshToken: deps.seedRefreshToken }
       : null;
   let hasStoredCredential = false;
-  let persistenceFailure: BmaiCredentialError | null = null;
+  let failures = 0;
+  let quietUntil = 0;
 
-  async function refresh(credential: StoredRefresh) {
-    const res = await fetchImpl(tokenEndpoint(deps.mcpUrl), {
-      method: "POST",
-      signal: AbortSignal.timeout(10_000),
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "refresh_token",
-        refresh_token: credential.refreshToken,
-        client_id: credential.clientId,
-      }).toString(),
-    });
-    const json = (await res.json().catch(() => ({}))) as {
-      access_token?: string;
-      refresh_token?: string;
-      expires_in?: number;
-      error?: string;
-      error_description?: string;
-    };
+  /** One POST. The log line carries the status and the OAuth code only, never a token. */
+  async function refreshOnce(credential: StoredRefresh) {
+    let res: Response;
+    let json: { access_token?: string; refresh_token?: string; expires_in?: number; error?: string };
+    try {
+      res = await fetchImpl(tokenEndpoint(deps.mcpUrl), {
+        method: "POST",
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          refresh_token: credential.refreshToken,
+          client_id: credential.clientId,
+        }).toString(),
+      });
+      json = ((await res.json().catch(() => null)) ?? {}) as typeof json;
+    } catch (err) {
+      console.warn(`[credential] renewal got no answer (${err instanceof Error ? err.name : "error"})`);
+      throw new BmaiCredentialError(RENEWAL_TEMPORARY, "temporary");
+    }
     if (!res.ok || typeof json.access_token !== "string" || !json.access_token.trim()
       || typeof json.refresh_token !== "string" || !json.refresh_token.trim()) {
-      throw new BmaiCredentialError(
-        `refresh_token grant failed (${res.status} ${json.error ?? ""}${
-          json.error_description ? ": " + json.error_description : ""
-        }) — re-authorize the app (DCR + PKCE) and reseed the Busymate AI refresh token`,
-      );
+      const refused = res.status >= 400 && res.status < 500 && REFUSED_CODES.has(json.error ?? "");
+      console.warn(`[credential] renewal ${refused ? "refused" : "failed"} (HTTP ${res.status}${refused ? ` ${json.error}` : ""})`);
+      throw refused ? new BmaiCredentialError(RENEWAL_REFUSED, "refused") : new BmaiCredentialError(RENEWAL_TEMPORARY, "temporary");
     }
     const ttlMs = (json.expires_in ?? 3600) * 1000;
     return {
       credential: { clientId: credential.clientId, refreshToken: json.refresh_token },
       access: { token: json.access_token, expMs: now() + ttlMs },
     };
+  }
+
+  /** Up to three tries with the same token; a refusal is final at once. */
+  async function refresh(credential: StoredRefresh) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await refreshOnce(credential);
+      } catch (err) {
+        const final = !(err instanceof BmaiCredentialError) || err.kind !== "temporary";
+        if (final || attempt >= RETRY_DELAYS_MS.length) throw err;
+        await sleep(RETRY_DELAYS_MS[attempt]);
+      }
+    }
   }
 
   // SINGLE-FLIGHT refresh. The refresh token ROTATES on every grant and the edge
@@ -123,7 +168,7 @@ export function createTokenProvider(deps: TokenProviderDeps): TokenProvider {
   let inFlight: Promise<string> | null = null;
 
   async function mint(): Promise<string> {
-    if (persistenceFailure) throw persistenceFailure;
+    if (now() < quietUntil) throw new BmaiCredentialError(RENEWAL_TEMPORARY, "temporary");
     let grantCompleted = false;
     const run = async (store?: TokenStore) => {
       // Never swallow a failed read and fall back to an already-consumed env seed.
@@ -139,7 +184,13 @@ export function createTokenProvider(deps: TokenProviderDeps): TokenProvider {
       }
       // This marker survives a crash or rollback of the separate advisory-lock transaction.
       await store?.beginRefresh?.(credential);
-      const renewed = await refresh(credential);
+      let renewed: Awaited<ReturnType<typeof refreshOnce>>;
+      try {
+        renewed = await refresh(credential);
+      } catch (err) {
+        if (err instanceof BmaiCredentialError && err.kind === "refused") await store?.markRefused?.();
+        throw err;
+      }
       grantCompleted = true;
       // The previous credential has been consumed. Persist BEFORE exposing access.
       if (store) await store.save(renewed.credential);
@@ -153,12 +204,18 @@ export function createTokenProvider(deps: TokenProviderDeps): TokenProvider {
       if (deps.store && grantCompleted) hasStoredCredential = true;
       // A transaction can fail at commit after save resolves; cache only after it commits.
       cached = access;
+      failures = 0;
       return access.token;
     } catch (err) {
-      if (grantCompleted && deps.store) {
-        // Do not retry the consumed durable token after an uncertain save/commit.
-        persistenceFailure = new BmaiCredentialError("Busymate AI credential renewal could not be saved; restore the connection before retrying");
-        throw persistenceFailure;
+      if (grantCompleted) {
+        // The answer was not saved, so it is not exposed. The next try presents the stored
+        // token again and the platform repeats the same pair (see the module comment).
+        console.warn("[credential] renewed credential could not be saved; the next try repeats the renewal");
+      }
+      // A refused token or a missing credential stops in the store, without a request.
+      if (grantCompleted || (err instanceof BmaiCredentialError && err.kind === "temporary")) {
+        quietUntil = now() + backoffMs(++failures);
+        throw new BmaiCredentialError(RENEWAL_TEMPORARY, "temporary");
       }
       throw err;
     }
