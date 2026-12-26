@@ -10,7 +10,7 @@
 
 # Busymate AI for Shopify — Privacy Policy
 
-**Effective date:** August 29, 2026 (updated November 26, 2026)
+**Effective date:** August 29, 2026 (updated December 27, 2026)
 
 This policy explains what data the **Busymate AI for Shopify** app ("the App", "we")
 collects, why, how long we keep it, and the rights you have. It covers two groups of
@@ -51,7 +51,7 @@ Contact: **hi@busymate.ai**.
 | Signed-in customer identifier (from Shopify) | Scope order lookups to the shopper's **own** orders | Controller (merchant): contract/legitimate interest |
 | Order details read live for a signed-in shopper: order number, dates, payment and fulfilment status, total, line items, tracking numbers and links (`read_orders`, `read_customers`, `read_fulfillments`) | Answer "where is my order" | As above |
 | Name, address and phone number the shopper **types** to change an order's shipping address; the order and refund change on a cancellation (`write_orders`) | Change the shipping address of an unshipped order or cancel an unfulfilled order, only after the shopper confirms in the chat | As above |
-| Conversation content (everything the shopper types, which can include name, email, phone or address) | Provide the assistant and the merchant's Conversations inbox | As above |
+| Conversation content (everything the shopper types, which can include name, email, phone or address) | Provide the assistant and the merchant's Conversations inbox; find and repair problems; check for safety (fraud, illegal use, danger to people) | As above |
 
 We do **not** sell personal information, and we do **not** use shopper data for
 cross-context behavioural advertising. We do **not** store shopper order history,
