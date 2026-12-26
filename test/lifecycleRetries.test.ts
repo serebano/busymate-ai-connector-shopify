@@ -22,7 +22,7 @@ const success = () => Response.json({ result: { structuredContent: { ok: true } 
 describe("platform lifecycle failures remain retryable", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    mocks.findUnique.mockResolvedValue({ bmaiTenantId: "synthetic-tenant" });
+    mocks.findUnique.mockResolvedValue({ bmaiTenantId: "synthetic-tenant", provisionState: "suspended", inactiveAt: new Date(), inactiveReason: "uninstalled" });
     mocks.getAccessToken.mockResolvedValue("synthetic-test-token");
   });
   afterEach(() => vi.unstubAllGlobals());
@@ -70,6 +70,31 @@ describe("platform lifecycle failures remain retryable", () => {
     expect(mocks.deleteTenant).not.toHaveBeenCalled();
     await expect(onAppUninstalled(shop)).resolves.toBeUndefined();
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["installed again", { provisionState: "published", inactiveAt: null, inactiveReason: null }],
+    ["installed again, setup failed", { provisionState: "error", inactiveAt: null, inactiveReason: null }],
+    ["parked", { provisionState: "suspended", inactiveAt: new Date(), inactiveReason: "parked" }],
+  ])("erases nothing while the app is there: %s", async (_name, row) => {
+    mocks.findUnique.mockResolvedValue({ bmaiTenantId: "synthetic-tenant", ...row });
+    const fetchMock = vi.fn(), log = vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(onShopRedact(shop)).resolves.toBeUndefined();
+    for (const f of [fetchMock, mocks.purgeReingest, mocks.deleteTenant, mocks.deleteBilling, mocks.deleteSessions]) expect(f).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledOnce();
+    expect(log.mock.calls[0]!.join(" ")).not.toContain(shop);
+    log.mockRestore();
+  });
+
+  it.each([
+    ["store deleted at Shopify", { provisionState: "published", inactiveAt: new Date(), inactiveReason: "shop_not_found" }],
+    ["uninstalled before the inactive mark existed", { provisionState: "suspended", inactiveAt: null, inactiveReason: null }],
+  ])("still erases: %s", async (_name, row) => {
+    mocks.findUnique.mockResolvedValue({ bmaiTenantId: "synthetic-tenant", ...row });
+    vi.stubGlobal("fetch", vi.fn(async () => success()));
+    await onShopRedact(shop);
+    expect(mocks.deleteTenant).toHaveBeenCalledWith({ where: { shop } });
   });
 
   it("purges remaining local records without remote calls when no tenant exists", async () => {

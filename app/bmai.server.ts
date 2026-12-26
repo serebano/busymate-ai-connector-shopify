@@ -36,7 +36,7 @@ import { fetchStorefrontHosts } from "./lib/storefrontDomains";
 import { adminForShop } from "./mcp/shopifyAdmin";
 import { launchIdentityRegistration } from "./lib/identity";
 import { resolveBusymateAiMcpUrl } from "./lib/bmaiSurface";
-import { PARKED, parkRefusal, unparkRefusal } from "./lib/parkShop";
+import { isInstalled, PARKED, parkRefusal, unparkRefusal } from "./lib/parkShop";
 import { readRuntimeReadiness } from "./lib/runtimeReadiness";
 import { platformPlanOf, type PlatformPlan } from "./lib/billingSync";
 import { checkPublishedTenant, createRepairGate, publishedTenantRepair, type RepairDecision } from "./lib/tenantRepair";
@@ -492,8 +492,13 @@ export async function unparkShop(shop: string, opts: { apply?: boolean } = {}): 
 /** shop/redact (GDPR, 48h after uninstall) → full tenant teardown + data purge. */
 export async function onShopRedact(shop: string): Promise<void> {
   const { purgeReingest } = await import("./lib/reingestStore.server");
-  await purgeReingest(shop);
+  // Read right before the erasure: the request is about an install that ended.
   const row = await prisma.shopTenant.findUnique({ where: { shop } });
+  if (row && isInstalled(row)) {
+    console.log("[bmai] shop/redact skipped: the app is installed");
+    return;
+  }
+  await purgeReingest(shop);
   if (row?.bmaiTenantId) {
     const result = await callMcpTool("delete_tenant", { ...proofArgs(shopProof(shop)), confirm: true });
     // Keep the shop mapping until remote erasure succeeds so webhook retries can

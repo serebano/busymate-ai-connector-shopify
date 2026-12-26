@@ -34,3 +34,12 @@ export function unparkRefusal(row: ParkRow | null): string | null {
   if (!row) return "no such shop";
   return row.inactiveAt && row.inactiveReason === PARKED ? null : "not parked";
 }
+
+/**
+ * Is the app installed on this shop now? A parked shop is. An uninstalled one, and a store
+ * deleted at Shopify, are not; rows from before `inactiveAt` say it with `suspended` alone.
+ */
+export function isInstalled(row: Pick<ParkRow, "provisionState" | "inactiveAt" | "inactiveReason">): boolean {
+  if (row.inactiveAt) return row.inactiveReason === PARKED;
+  return row.provisionState !== "suspended";
+}
