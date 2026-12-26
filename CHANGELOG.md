@@ -4,6 +4,15 @@ Newest first. Each entry names the app-repo commit on `main`, the Shopify app ve
 it released (Dev Dashboard → Versions) and the host build serving
 `https://store.busymate.ai`.
 
+## 2026-12-26 — all processes share one access token
+
+Connector host only: no Shopify app version. One additive migration
+(`20261226210000_credential_shared_access`), applied BEFORE the new image starts.
+
+- Every training is a new process and renewed the shared credential itself (31 renewals in three
+  minutes on 2026-12-26). The current access token is now stored encrypted next to the refresh
+  token and used by all processes until shortly before it ends.
+
 ## 2026-12-26 — an interrupted credential renewal heals by itself
 
 Connector host only: no Shopify app version, no extension or config change. One additive

@@ -288,8 +288,11 @@ node scripts/mint-provision-credential.mjs  # → BMAI_MGMT_*
 `app/lib/bmaiToken.ts` mints access tokens, caches until near-expiry, and PERSISTS
 each rotation to the `BmaiCredential` table (store wins over the env seed).
 The web process and background workers serialize each refresh with an app-database
-advisory transaction lock, then reload the current credential before using it. A
-`refreshPendingAt` attempt marker commits before the OAuth request; only saving its
+advisory transaction lock, then reload the current credential before using it. The
+fresh access token is stored next to it (encrypted the same way, `accessToken` /
+`accessExpiresAt`), so web pods, worker and each training process share one for its hour
+instead of renewing themselves; a missing, unreadable, expiring or rejected one only costs a
+renewal. A `refreshPendingAt` attempt marker commits before the OAuth request; only saving its
 renewed credential clears it. An interrupted renewal heals by itself: the next one
 takes the marker over under the lock and presents the SAME stored token. The platform
 answers that safely (a token that never arrived renews normally; a spent one gets the
@@ -302,7 +305,7 @@ whose setup failed or hangs. The lock and journal
 use separate app-DB connections (the pool needs at least two); the journal must survive
 lock-transaction rollback. Updating only the env seed does not replace an existing stored
 credential: a restore replaces the app-owned encrypted credential and clears
-`refreshPendingAt` and `refreshRefusedAt` in the same write; no restart is needed. Apply
+`refreshPendingAt`, `refreshRefusedAt`, `accessToken` and `accessExpiresAt` in the same write; no restart is needed. Apply
 the additive credential migration before starting this version. Integration tests use a dedicated disposable Postgres via
 `SHOPIFY_TOKEN_TEST_DATABASE_URL`; CI runs real worker processes against it, and kills them during a renewal.
 

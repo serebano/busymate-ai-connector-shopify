@@ -34,7 +34,7 @@ describe.skipIf(!databaseUrl)("management OAuth across actual worker processes a
     url.searchParams.set("schema", schema);
     scopedUrl = url.href;
     db = new PrismaClient({ datasourceUrl: scopedUrl });
-    await db.$executeRawUnsafe('CREATE TABLE "BmaiCredential" (id text PRIMARY KEY, "clientId" text NOT NULL, "refreshToken" text NOT NULL, "refreshPendingAt" timestamptz, "refreshRefusedAt" timestamptz, "updatedAt" timestamp NOT NULL DEFAULT now())');
+    await db.$executeRawUnsafe('CREATE TABLE "BmaiCredential" (id text PRIMARY KEY, "clientId" text NOT NULL, "refreshToken" text NOT NULL, "refreshPendingAt" timestamptz, "refreshRefusedAt" timestamptz, "accessToken" text, "accessExpiresAt" timestamptz, "updatedAt" timestamp NOT NULL DEFAULT now())');
     await db.bmaiCredential.create({ data: { id: "mgmt", clientId: "test-client", refreshToken: `test:${nextRefresh}` } });
     issuer = createServer(async (req, res) => {
       let body = "";
@@ -106,22 +106,41 @@ describe.skipIf(!databaseUrl)("management OAuth across actual worker processes a
   it("serializes cold workers and reloads later rotations without replaying old refresh tokens", async () => {
     const [web, backstop] = await Promise.all([worker(), worker()]);
     const tokens = await Promise.all([get(web), get(backstop)]);
-    expect(new Set(tokens).size).toBe(2);
-    expect(grants).toBe(2);
-    expect(await get(web, true)).toBe("access-3");
-    expect(await get(backstop, true)).toBe("access-4");
+    // Both ask at the same moment: one renews, the other waits for it and takes the same token.
+    expect(tokens).toEqual(["access-1", "access-1"]);
+    expect(grants).toBe(1);
+    expect(await get(web, true)).toBe("access-2");
+    // Its own copy is rejected too, but the store already has the successor.
+    expect(await get(backstop, true)).toBe("access-2");
+    expect(await get(backstop, true)).toBe("access-3");
     expect(rejected).toBe(0);
-    expect((await db.bmaiCredential.findUniqueOrThrow({ where: { id: "mgmt" } })).refreshToken).toBe("test:refresh-4");
+    expect((await db.bmaiCredential.findUniqueOrThrow({ where: { id: "mgmt" } })).refreshToken).toBe("test:refresh-3");
     // A newly started worker also uses the last durable value, never the env seed.
     const restarted = await worker();
-    expect(await get(restarted)).toBe("access-5");
-    expect(rejected).toBe(0);
+    expect(await get(restarted)).toBe("access-3");
+    expect(grants).toBe(3);
+    expect((await row()).accessToken).toBe("test:access-3"); // through the cipher, like the refresh token
   }, 20_000);
 
   const row = () => db.bmaiCredential.findUniqueOrThrow({ where: { id: "mgmt" } });
+  /** The shared access token is at its end, so the next process has to renew. */
+  const expire = () => db.bmaiCredential.update({ where: { id: "mgmt" }, data: { accessExpiresAt: new Date() } });
+
+  it.each([
+    ["is missing", { accessToken: null, accessExpiresAt: null }],
+    ["has only a date left", { accessToken: null, accessExpiresAt: new Date(Date.now() + 3_600_000) }],
+    ["stands next to an interrupted renewal", { refreshPendingAt: new Date() }],
+  ])("a shared token that %s costs one renewal, not a failure", async (_why, data) => {
+    const before = grants;
+    await db.bmaiCredential.update({ where: { id: "mgmt" }, data });
+    expect(await get(await worker())).toBe(`access-${before + 1}`);
+    expect(await get(await worker())).toBe(`access-${before + 1}`);
+    expect(await row()).toMatchObject({ accessToken: `test:access-${before + 1}`, refreshPendingAt: null });
+  }, 30_000);
 
   /** Start a renewal, and kill the process with SIGKILL at the moment the request reached the server. */
   async function cutDuring(kind: "edge-502" | "hold-answer") {
+    await expire();
     const child = await worker();
     const reached = new Promise<void>(resolve => { onRequest = resolve; });
     fault = kind;
@@ -141,9 +160,8 @@ describe.skipIf(!databaseUrl)("management OAuth across actual worker processes a
     const all = await Promise.all([worker(), worker(), worker()]);
     presented.length = 0;
     const tokens = await Promise.all(all.map(child => get(child)));
-    expect(new Set(tokens).size).toBe(3);
-    expect(presented.filter(token => token === stored)).toHaveLength(1);
-    expect(new Set(presented).size).toBe(3);
+    expect(new Set(tokens).size).toBe(1);
+    expect(presented).toEqual([stored]);
     expect(rejected).toBe(0);
     expect(await row()).toMatchObject({ refreshToken: `test:${nextRefresh}`, refreshPendingAt: null, refreshRefusedAt: null });
   }, 30_000);
@@ -171,6 +189,7 @@ describe.skipIf(!databaseUrl)("management OAuth across actual worker processes a
   }, 30_000);
 
   it("heals after saving the rotated credential failed", async () => {
+    await expire();
     await db.$executeRawUnsafe(`CREATE FUNCTION reject_rotation_save() RETURNS trigger AS $$ BEGIN IF NEW."refreshPendingAt" IS NULL THEN RAISE EXCEPTION 'synthetic save failure'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql`);
     await db.$executeRawUnsafe('CREATE TRIGGER reject_rotation_save BEFORE UPDATE ON "BmaiCredential" FOR EACH ROW EXECUTE FUNCTION reject_rotation_save()');
     const before = grants;
@@ -189,7 +208,7 @@ describe.skipIf(!databaseUrl)("management OAuth across actual worker processes a
     await expect(get(web)).rejects.toThrow("has to be restored by our team");
     await expect(get(other)).rejects.toThrow("has to be restored by our team");
     expect(rejected).toBe(1);
-    expect((await row()).refreshRefusedAt).not.toBeNull();
+    expect(await row()).toMatchObject({ refreshRefusedAt: expect.any(Date), accessToken: null, accessExpiresAt: null });
     await db.bmaiCredential.update({ where: { id: "mgmt" }, data: { refreshToken: `test:${nextRefresh}`, refreshPendingAt: null, refreshRefusedAt: null } });
     expect(await get(web)).toBe(`access-${grants}`);
     rejected = 0;

@@ -1,11 +1,22 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { BmaiCredentialError, RENEWAL_REFUSED, RENEWAL_TEMPORARY, type TokenStore } from "./bmaiToken";
+import { BmaiCredentialError, RENEWAL_REFUSED, RENEWAL_TEMPORARY, type AccessToken, type TokenStore } from "./bmaiToken";
 
 type CredentialDatabase = Pick<Prisma.TransactionClient, "bmaiCredential">;
 type Database = Pick<PrismaClient, "bmaiCredential" | "$transaction">;
 interface Cipher {
   encrypt: (value: string) => string;
   decrypt: (value: string) => string;
+}
+
+/** The shared access token, or nothing: a value that cannot be read only costs one renewal. */
+function sharedAccess(row: { accessToken: string | null; accessExpiresAt: Date | null; refreshPendingAt: Date | null }, cipher: Cipher): AccessToken | undefined {
+  // Next to an unfinished renewal it is not used, so that renewal is finished now.
+  if (!row.accessToken || !row.accessExpiresAt || row.refreshPendingAt) return undefined;
+  try {
+    return { token: cipher.decrypt(row.accessToken), expMs: row.accessExpiresAt.getTime() };
+  } catch {
+    return undefined;
+  }
 }
 
 /** App-owned Postgres only. Each web/worker process shares the same credential lock. */
@@ -23,14 +34,18 @@ export function createPrismaTokenStore(db: Database, id: string, cipher: Cipher)
         // A pending marker is an interrupted renewal. The caller holds the lock, so nobody
         // is still working on it: take it over with the same token.
         loadedCiphertext = row?.refreshToken ?? null;
-        return row ? { clientId: row.clientId, refreshToken: cipher.decrypt(row.refreshToken) } : null;
+        return row ? { clientId: row.clientId, refreshToken: cipher.decrypt(row.refreshToken), access: sharedAccess(row, cipher) } : null;
       },
       save: async (value) => {
         if (!active || !loadedCiphertext) throw new BmaiCredentialError("Busymate AI credential renewal has no active attempt");
         const refreshToken = cipher.encrypt(value.refreshToken);
         const saved = await client.bmaiCredential.updateMany({
           where: { ...own(), clientId: value.clientId, refreshPendingAt: { not: null } },
-          data: { refreshToken, refreshPendingAt: null },
+          data: {
+            refreshToken, refreshPendingAt: null,
+            accessToken: value.access ? cipher.encrypt(value.access.token) : null,
+            accessExpiresAt: value.access ? new Date(value.access.expMs) : null,
+          },
         });
         if (saved.count !== 1) throw new BmaiCredentialError(RENEWAL_TEMPORARY, "temporary");
       },
@@ -50,7 +65,7 @@ export function createPrismaTokenStore(db: Database, id: string, cipher: Cipher)
       },
       markRefused: async () => {
         if (!active || !loadedCiphertext) return;
-        await client.bmaiCredential.updateMany({ where: own(), data: { refreshRefusedAt: new Date() } });
+        await client.bmaiCredential.updateMany({ where: own(), data: { refreshRefusedAt: new Date(), accessToken: null, accessExpiresAt: null } });
       },
     };
   };

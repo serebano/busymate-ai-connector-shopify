@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { createPrismaTokenStore } from "../app/lib/bmaiTokenStore";
 import { createTokenProvider, BmaiCredentialError, RENEWAL_REFUSED, RENEWAL_TEMPORARY, type StoredRefresh, type TokenStore } from "../app/lib/bmaiToken";
 
 // The durable provisioning credential: a rotating OAuth refresh token minted into a
@@ -98,6 +99,58 @@ describe("an interrupted renewal heals by itself", () => {
   });
 });
 
+describe("one access token for all processes", () => {
+  const setup = (access?: { token: string; expMs: number }) => {
+    const srv = platform();
+    const store = memStore({ clientId: "cid", refreshToken: "refresh-1", ...(access ? { access } : {}) } as StoredRefresh);
+    const clock = { t: 0 };
+    const process = () => createTokenProvider({ mcpUrl: "https://busymate.ai/mcp", store, fetchImpl: srv.fetchImpl, sleep: noSleep, now: () => clock.t });
+    return { srv, store, clock, process };
+  };
+
+  it("thirty new processes make one renewal", async () => {
+    const { srv, process } = setup();
+    for (let i = 0; i < 30; i++) expect(await process().getAccessToken()).toBe("access-1");
+    expect(srv.calls).toHaveBeenCalledTimes(1);
+  });
+
+  it("is stored through the cipher, and one that cannot be decrypted is left out", async () => {
+    const row = { id: "mgmt", clientId: "cid", refreshToken: "enc:r", accessToken: "broken", accessExpiresAt: new Date(3_600_000), refreshPendingAt: null, refreshRefusedAt: null };
+    const updateMany = vi.fn(async (_args: { data: Record<string, unknown> }) => ({ count: 1 }));
+    const db = { bmaiCredential: { findUnique: async () => row, updateMany, count: async () => 1 } } as unknown as Parameters<typeof createPrismaTokenStore>[0];
+    const store = createPrismaTokenStore(db, "mgmt", {
+      encrypt: (v) => `enc:${v}`,
+      decrypt: (v) => { if (!v.startsWith("enc:")) throw new Error("bad key"); return v.slice(4); },
+    });
+    expect(await store.load()).toEqual({ clientId: "cid", refreshToken: "r", access: undefined });
+    await store.beginRefresh!({ clientId: "cid", refreshToken: "r" });
+    await store.save({ clientId: "cid", refreshToken: "r2", access: { token: "secret-access", expMs: 5 } });
+    expect(updateMany.mock.lastCall![0].data).toEqual({ refreshToken: "enc:r2", refreshPendingAt: null, accessToken: "enc:secret-access", accessExpiresAt: new Date(5) });
+  });
+
+  it("near its end it is renewed once, and the others take the new one", async () => {
+    const { srv, clock, process } = setup();
+    const [a, b] = [process(), process()];
+    await a.getAccessToken();
+    await b.getAccessToken();
+    clock.t = 3_600_000 - 120_000;
+    expect([await a.getAccessToken(), await b.getAccessToken()]).toEqual(["access-2", "access-2"]);
+    expect(srv.calls).toHaveBeenCalledTimes(2);
+  });
+
+  it("a token that got a 401 is not taken from the store again; the others take its successor", async () => {
+    const { srv, process } = setup();
+    const [a, b] = [process(), process()];
+    const dead = await a.getAccessToken();
+    await b.getAccessToken();
+    a.invalidate(dead);
+    expect(await a.getAccessToken()).toBe("access-2");
+    b.invalidate(dead);
+    expect(await b.getAccessToken()).toBe("access-2");
+    expect(srv.calls).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("bmai durable token provider", () => {
   it("mints via refresh_token grant, caches until near expiry, then re-refreshes", async () => {
     let t = 1_000_000;
@@ -136,7 +189,7 @@ describe("bmai durable token provider", () => {
       store, fetchImpl: fetchImpl as unknown as typeof fetch, now: () => t, skewSeconds: 0,
     });
     await p.getAccessToken();
-    expect(store.value).toEqual({ clientId: "cid", refreshToken: "refresh-next-1" });
+    expect(store.value).toMatchObject({ clientId: "cid", refreshToken: "refresh-next-1" });
     // next refresh uses the STORED (rotated) token, not the seed
     t += 4000 * 1000;
     await p.getAccessToken();
@@ -222,7 +275,8 @@ describe("bmai durable token provider", () => {
     broken = false;
     t += 10_000;
     // save: the same token gets the same pair. commit: the saved successor is used.
-    expect(await p.getAccessToken()).toBe(failure === "save" ? "access-1" : "access-2");
+    // "save": the same pair is repeated. "commit": the pair was saved, so it is simply read.
+    expect(await p.getAccessToken()).toBe("access-1");
     expect(store.value?.refreshToken).toBe(srv.live);
   });
 
@@ -254,7 +308,7 @@ describe("bmai durable token provider", () => {
     const tokens = await callers;
     expect(tokens).toEqual(Array(8).fill("access-1"));
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-    expect(store.value).toEqual({ clientId: "cid", refreshToken: "refresh-2" });
+    expect(store.value).toMatchObject({ clientId: "cid", refreshToken: "refresh-2" });
     // a later cold refresh uses the ROTATED token exactly once more
     p.invalidate();
     await Promise.all([p.getAccessToken(), p.getAccessToken()]);
