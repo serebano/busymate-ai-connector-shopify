@@ -125,6 +125,9 @@ model BmaiCredential {
   refreshPendingAt DateTime? @db.Timestamptz
   /// The sign-in server refused the stored token: a person must restore the credential.
   refreshRefusedAt DateTime? @db.Timestamptz
+  /// The current 1 h access token (encrypted like refreshToken), shared by all processes of the app.
+  accessToken  String?
+  accessExpiresAt DateTime? @db.Timestamptz
   updatedAt    DateTime @updatedAt
 }
 

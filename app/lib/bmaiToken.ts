@@ -29,6 +29,12 @@
  *     recovery within 24 h while the lost pair was never used (we never expose it unsaved);
  *   - spent longer ago, revoked, expired  -> refused. Only then a person has to restore the
  *     credential: the refusal is recorded and that token is never presented again.
+ *
+ * ONE ACCESS TOKEN FOR ALL PROCESSES. The store keeps the current access token next to the
+ * refresh token, so a new process (every training is one) uses it instead of renewing: on
+ * 2026-12-26 thirty trainings made 31 renewals in three minutes, each a chance to be cut.
+ * It is only an aid: missing, unreadable, near expiry, rejected with a 401, or next to an
+ * unfinished renewal it is ignored, and the process renews as before.
  */
 
 export interface StoredRefresh {
@@ -36,10 +42,20 @@ export interface StoredRefresh {
   refreshToken: string;
 }
 
+export interface AccessToken {
+  token: string;
+  expMs: number;
+}
+
+/** What the store holds; `access` only while another process may use it. */
+export interface StoredCredential extends StoredRefresh {
+  access?: AccessToken;
+}
+
 /** Durable store for the rotating refresh token (Prisma in prod; memory in tests). */
 export interface TokenStore {
-  load: () => Promise<StoredRefresh | null>;
-  save: (v: StoredRefresh) => Promise<void>;
+  load: () => Promise<StoredCredential | null>;
+  save: (v: StoredCredential) => Promise<void>;
   /** Commit an attempt marker before the remote grant; save clears it on success. */
   beginRefresh?: (credential: StoredRefresh) => Promise<void>;
   /** Record that the sign-in server refused the stored token; load then throws `refused`. */
@@ -103,7 +119,10 @@ export function createTokenProvider(deps: TokenProviderDeps): TokenProvider {
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const skewMs = (deps.skewSeconds ?? 120) * 1000;
 
-  let cached: { token: string; expMs: number } | null = null;
+  let cached: AccessToken | null = null;
+  /** The token a caller got a 401 on: never taken from the store again. */
+  let rejected: string | null = null;
+  const usable = (access: AccessToken | null | undefined): access is AccessToken => !!access && access.expMs - skewMs > now();
   // Only used without a durable store. A shared store is read on EVERY refresh.
   let current: StoredRefresh | null =
     deps.seedClientId && deps.seedRefreshToken
@@ -182,6 +201,8 @@ export function createTokenProvider(deps: TokenProviderDeps): TokenProvider {
         if (deps.staticToken) return { token: deps.staticToken, expMs: now() + 60_000 };
         throw new BmaiCredentialError("no Busymate AI credential configured (refresh credential or bootstrap token required)");
       }
+      // Another process renewed already. The lock made us wait for it if it was still at work.
+      if (usable(stored?.access) && stored.access.token !== rejected) return stored.access;
       // This marker survives a crash or rollback of the separate advisory-lock transaction.
       await store?.beginRefresh?.(credential);
       let renewed: Awaited<ReturnType<typeof refreshOnce>>;
@@ -193,7 +214,7 @@ export function createTokenProvider(deps: TokenProviderDeps): TokenProvider {
       }
       grantCompleted = true;
       // The previous credential has been consumed. Persist BEFORE exposing access.
-      if (store) await store.save(renewed.credential);
+      if (store) await store.save({ ...renewed.credential, access: renewed.access });
       else current = renewed.credential;
       return renewed.access;
     };
@@ -226,10 +247,11 @@ export function createTokenProvider(deps: TokenProviderDeps): TokenProvider {
       // Token-aware: a caller that got a 401 on token T drops the cache only if T
       // is STILL the cached token — never a fresher one another caller just minted
       // (which would force a needless extra rotation).
+      rejected = staleToken ?? cached?.token ?? rejected;
       if (staleToken === undefined || cached?.token === staleToken) cached = null;
     },
     async getAccessToken() {
-      if (cached && cached.expMs - skewMs > now()) return cached.token;
+      if (usable(cached)) return cached.token;
       if (!inFlight) {
         inFlight = mint().finally(() => {
           inFlight = null;
