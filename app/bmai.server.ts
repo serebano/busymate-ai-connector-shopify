@@ -36,6 +36,7 @@ import { fetchStorefrontHosts } from "./lib/storefrontDomains";
 import { adminForShop } from "./mcp/shopifyAdmin";
 import { launchIdentityRegistration } from "./lib/identity";
 import { resolveBusymateAiMcpUrl } from "./lib/bmaiSurface";
+import { isInstalled, PARKED, parkRefusal, unparkRefusal } from "./lib/parkShop";
 import { readRuntimeReadiness } from "./lib/runtimeReadiness";
 import { platformPlanOf, type PlatformPlan } from "./lib/billingSync";
 import { checkPublishedTenant, createRepairGate, publishedTenantRepair, type RepairDecision } from "./lib/tenantRepair";
@@ -437,25 +438,67 @@ export async function refreshStorefrontDomains(shop: string): Promise<RepairDeci
 
 /** app/uninstalled → suspend/teardown the tenant (never hard-delete on uninstall). */
 export async function onAppUninstalled(shop: string): Promise<void> {
+  await stopShop(shop, "uninstalled", () => prisma.session.deleteMany({ where: { shop } }));
+}
+
+/**
+ * Stop a shop: row first, platform second. Marking it suspended + INACTIVE first (#52)
+ * stops retraining, metering and health even when the platform half fails; the caller
+ * then runs the whole step again. `between` runs after the row is marked.
+ * An uninstall always wins; parking only marks a row that is live or already parked, and
+ * answers false, with nothing called, when an uninstall got there first.
+ */
+async function stopShop(shop: string, reason: "uninstalled" | typeof PARKED, between: () => Promise<unknown>): Promise<boolean> {
   const row = await prisma.shopTenant.findUnique({ where: { shop } });
-  // Mark the shop suspended + INACTIVE first (#52): retraining stops even when the
-  // platform suspend below fails, and the freshness backstop/health skip it.
-  await prisma.shopTenant.updateMany({
-    where: { shop },
-    data: { provisionState: "suspended", inactiveAt: new Date(), inactiveReason: "uninstalled" },
+  const marked = await prisma.shopTenant.updateMany({
+    where: reason === PARKED ? { shop, OR: [{ inactiveAt: null }, { inactiveReason: PARKED }] } : { shop },
+    data: { provisionState: "suspended", inactiveAt: new Date(), inactiveReason: reason },
   });
-  await prisma.session.deleteMany({ where: { shop } });
+  if (reason === PARKED && marked.count === 0) return false;
+  await between();
   if (row?.bmaiTenantId) {
     const result = await callMcpTool("suspend_tenant", { ...proofArgs(shopProof(shop)), confirm: true });
-    if (!result.ok) throw new Error("Platform tenant suspension failed; retry uninstall");
+    if (!result.ok) throw new Error(`Platform tenant suspension failed; retry ${reason === "uninstalled" ? "uninstall" : "parking"}`);
   }
+  return true;
+}
+
+const PARK_SELECT = { provisionState: true, bmaiTenantId: true, inactiveAt: true, inactiveReason: true, billing: { select: { plan: true, status: true } } } as const;
+
+/** Park a shop (app/lib/parkShop.ts): installed, token and data kept, out of every job and count. */
+export async function parkShop(shop: string, opts: { withPlan?: boolean; apply?: boolean } = {}): Promise<{ ok: boolean; done: boolean; reason?: string }> {
+  const refusal = parkRefusal(await prisma.shopTenant.findUnique({ where: { shop }, select: PARK_SELECT }), opts);
+  if (refusal) return { ok: false, done: false, reason: refusal };
+  if (!opts.apply) return { ok: true, done: false };
+  const { cancelReingest } = await import("./lib/ingest");
+  const stopped = await stopShop(shop, PARKED, () => cancelReingest(shop));
+  return stopped ? { ok: true, done: true } : { ok: false, done: false, reason: "uninstalled meanwhile" };
+}
+
+/** Bring a parked shop back: provisioning reactivates the archived workspace. */
+export async function unparkShop(shop: string, opts: { apply?: boolean } = {}): Promise<{ ok: boolean; done: boolean; reason?: string }> {
+  const refusal = unparkRefusal(await prisma.shopTenant.findUnique({ where: { shop }, select: PARK_SELECT }));
+  if (refusal) return { ok: false, done: false, reason: refusal };
+  if (!opts.apply) return { ok: true, done: false };
+  // The mark goes first, as in onAfterAuth: a marked shop would refuse its own training.
+  await prisma.shopTenant.updateMany({ where: { shop, inactiveReason: PARKED }, data: { inactiveAt: null, inactiveReason: null } });
+  const error = await reprovisionShop(shop).then((out) => (out.ok ? null : out.error ?? "provisioning failed"), (err) => (err instanceof Error ? err.message : String(err)));
+  if (error === null) return { ok: true, done: true };
+  // Parked again, so a failed return never leaves a broken shop in the counts; run it again. Not over an uninstall.
+  await prisma.shopTenant.updateMany({ where: { shop, inactiveAt: null }, data: { inactiveAt: new Date(), inactiveReason: PARKED } });
+  return { ok: false, done: false, reason: error };
 }
 
 /** shop/redact (GDPR, 48h after uninstall) → full tenant teardown + data purge. */
 export async function onShopRedact(shop: string): Promise<void> {
   const { purgeReingest } = await import("./lib/reingestStore.server");
-  await purgeReingest(shop);
+  // Read right before the erasure: the request is about an install that ended.
   const row = await prisma.shopTenant.findUnique({ where: { shop } });
+  if (row && isInstalled(row)) {
+    console.log("[bmai] shop/redact skipped: the app is installed");
+    return;
+  }
+  await purgeReingest(shop);
   if (row?.bmaiTenantId) {
     const result = await callMcpTool("delete_tenant", { ...proofArgs(shopProof(shop)), confirm: true });
     // Keep the shop mapping until remote erasure succeeds so webhook retries can
