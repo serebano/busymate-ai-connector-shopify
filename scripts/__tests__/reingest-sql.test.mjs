@@ -56,7 +56,19 @@ test('exact queue SQL survives restart, contention, retry and stale completion',
   assert.equal(sql(`SELECT count(*) FROM kb_reingest_claim('${token}');`),'0','backoff holds retry');
   sql(`UPDATE "KbReingestQueue" SET "dueAt"=clock_timestamp()-interval '1 second';`);
   assert.equal(sql(`SELECT count(*) FROM kb_reingest_claim('${token}');`),'1');
+  // Parked (parkShop): the mark alone stops this shop's queue, and the reason stays "parked".
+  sql(`UPDATE "ShopTenant" SET "inactiveAt"=clock_timestamp(),"inactiveReason"='parked',"provisionState"='suspended' WHERE "shop"='${shop}';`);
+  assert.equal(sql(`SELECT kb_reingest_owns('${shop}','${token}',2);`),'f','a running training loses its lease');
+  assert.equal(sql(`SELECT count(*) FROM kb_reingest_claim('${other}','${shop}');`),'0');
+  assert.equal(sql(`SELECT kb_reingest_enqueue('${shop}','while-parked');`),'inactive');
+  assert.equal(sql(`SELECT "inactiveReason" FROM "ShopTenant" WHERE "shop"='${shop}';`),'parked');
+  // Its interrupted lease and waiting work are nobody's fault: the queue's health counts active shops only.
+  const health=/queryRaw<[^`]*`([^`]*)`/.exec(readFileSync(new URL('../../app/routes/api.kb.queue-health.tsx',import.meta.url),'utf8'))[1];
+  sql(`UPDATE "KbReingestQueue" SET "leaseUntil"=clock_timestamp()-interval '1 second' WHERE "shop"='${shop}';`);
+  assert.equal(sql(`SELECT pending||'/'||expired||'/'||failed FROM (${health}) h;`),'0/0/0','parked');
+  assert.equal(sql(`BEGIN; UPDATE "ShopTenant" SET "inactiveAt"=NULL WHERE "shop"='${shop}'; SELECT pending||'/'||expired FROM (${health}) h; ROLLBACK;`),'1/1','the same row of an active shop is counted');
   sql(`SELECT kb_reingest_cancel('${shop}');`);
+  assert.equal(sql(`SELECT "inactiveReason" FROM "ShopTenant" WHERE "shop"='${shop}';`),'uninstalled','cancel is for an uninstall only');
   assert.equal(sql(`SELECT kb_reingest_owns('${shop}','${token}',2);`),'f');
   assert.equal(sql(`SELECT kb_reingest_enqueue('${shop}','after-uninstall');`),'inactive');
   assert.equal(sql('SELECT "requested"="completed" FROM "KbReingestQueue";'),'t');
