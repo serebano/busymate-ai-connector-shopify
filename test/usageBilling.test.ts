@@ -317,6 +317,68 @@ describe("meterShop (App Pricing usage events)", () => {
       expect(later.reported.map((r) => r.units)).toEqual([1]);
     });
 
+    describe("usage that cannot be read", () => {
+      /** Persisted state across runs; `readable: false` = Busymate AI refused the read. */
+      function shop(plan: string, start: { watch?: MeterWatch; alert?: string } = {}) {
+        const st = { cursor: cur(40, 40) as string, watch: (start.watch ?? null) as MeterWatch | null, alert: start.alert ?? null, sent: 0, writes: 0 };
+        const run = (readable: boolean, resolutions = 0) => meterShop(SHOP, {
+          getBilling: async () => ({ status: "active", plan, lastMeteredCursor: st.cursor, watch: st.watch, alert: st.alert }),
+          getTenantId: async () => "t_1",
+          readResolutions: async () => (readable ? { resolutions, cursor: `n${resolutions}` } : null),
+          readBillingCycle: async () => cyc(),
+          reportUsage: async ({ units }) => { st.sent += units; return { ok: true }; },
+          saveCursor: async (_s, raw) => { st.cursor = raw; },
+          readFreeCycle: async () => FREE_CYCLE,
+          reportLimit: async () => true,
+          writeWatch: async (_s, w, alert) => { st.watch = w; st.alert = alert; st.writes++; },
+          now: () => Date.parse("2026-09-15T00:00:00Z"),
+        });
+        return { st, run };
+      }
+
+      it.each(["starter", "free"])("%s: alerts on the third run, never moves the cursor or sends, and clears on the first good read", async (plan) => {
+        const { st, run } = shop(plan);
+        const before = st.cursor;
+        await run(false);
+        await run(false);
+        expect(st.alert).toBeNull();
+        expect(await run(false)).toMatchObject({ error: "resolutions unreadable", reportedUnits: 0 });
+        expect(st.alert).toMatch(/^resolutions unreadable since 2026-09-15/);
+        const first = st.alert;
+        await run(false);
+        expect(st.alert).toBe(first); // same words: one log line, first time kept
+        expect(st.cursor).toBe(before);
+        expect(st.sent).toBe(0);
+        await run(true);
+        expect(st.alert).toBeNull();
+        expect(st.watch?.unread).toBeUndefined();
+      });
+
+      it("one good read in between starts the count again", async () => {
+        const { st, run } = shop("starter");
+        for (const readable of [false, false, true, false, false]) await run(readable);
+        expect(st.alert).toBeNull();
+      });
+
+      it("keeps an open server-error hold and its alert, so nothing is sent twice after the outage", async () => {
+        const hold: MeterWatch["hold"] = { kind: "server-error", runs: 1, since: "2026-09-14T00:00:00Z", attempt: { cycleKey: CYCLE, from: 40, units: 2, key: "k" } };
+        const { st, run } = shop("starter", { watch: { hold }, alert: "server-error hold for 1 run(s)" });
+        for (let i = 0; i < 3; i++) await run(false);
+        expect(st.watch?.hold).toEqual(hold);
+        expect(st.alert).toMatch(/^server-error hold for 1 run\(s\) \| resolutions unreadable since/);
+        await run(true, 2);
+        expect(st.sent).toBe(0);
+        expect(st.watch?.hold?.kind).toBe("server-error");
+        expect(st.alert).not.toMatch(/unreadable/);
+      });
+
+      it("a healthy shop writes nothing extra", async () => {
+        const { st, run } = shop("free");
+        await run(true);
+        expect(st.writes).toBe(0);
+      });
+    });
+
     it("replay hold alerts only once it lasts more than 2 runs, and clears on success", async () => {
       const a = shopState();
       const replay = () => ({ ok: false, replay: true, error: "replay" });

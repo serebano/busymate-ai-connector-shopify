@@ -93,7 +93,7 @@ export interface MeterDeps {
 
 /** A send is never made this close to the cycle end: it could land in the next cycle. */
 export const CYCLE_CLOSE_GUARD_MS = 15 * 60 * 1000;
-/** A replay hold / failing report / quantity mismatch alerts once it lasts MORE than this many runs. */
+/** A replay hold / failing report / quantity mismatch / unreadable usage alerts once it lasts MORE than this many runs. */
 export const ALERT_AFTER_RUNS = 2;
 
 /** Per-shop usage-meter bookkeeping, kept out of the cursor (the outbox's snapshot identity). */
@@ -108,7 +108,15 @@ export interface MeterWatch {
   };
   /** Our recorded units vs Shopify's ai_resolution meter for the same cycle. */
   mismatch?: { runs: number; since: string; ours: number; shopify: number };
+  /** Busymate AI could not be read, so nothing was counted (paid and Free). */
+  unread?: { runs: number; since: string };
 }
+
+/** Same words every run, so the alert keeps its first time and is logged once. */
+const UNREAD_ALERT = "resolutions unreadable";
+/** The open alert without its "unreadable" part: a hold or mismatch alert next to it stays. */
+const withoutUnread = (alert: string | null | undefined) =>
+  alert?.split(" | ").filter((part) => !part.startsWith(UNREAD_ALERT)).join(" | ") || null;
 
 /** Same billing-cycle instant, whatever the ISO spelling ("…Z" vs "….000Z" vs "+00:00"). */
 export function sameCycleKey(a: string | null | undefined, b: string | null | undefined): boolean {
@@ -175,7 +183,21 @@ export async function meterShop(shop: string, deps: MeterDeps = liveMeterDeps())
   if (!tenantId) return noop(state.cursor);
 
   const usage = await deps.readResolutions(tenantId, state.cursor);
-  if (!usage) return noop(state.cursor, { error: "resolutions unreadable" });
+  if (!usage) {
+    // Nothing is counted while this lasts, so silence here would look like "no usage" (it did
+    // for 19 days in December 2026). Everything else in the watch, a hold above all, stays.
+    const unread = { runs: (billing.watch?.unread?.runs ?? 0) + 1, since: billing.watch?.unread?.since ?? new Date(deps.now?.() ?? Date.now()).toISOString() };
+    const alert = unread.runs > ALERT_AFTER_RUNS ? `${UNREAD_ALERT} since ${unread.since}: no usage is counted for this shop` : null;
+    await persistWatch(deps, shop, billing, { ...billing.watch, unread }, [withoutUnread(billing.alert), alert].filter(Boolean).join(" | ") || null);
+    return noop(state.cursor, { error: UNREAD_ALERT });
+  }
+  if (billing.watch?.unread) {
+    const { unread: _read, ...rest } = billing.watch;
+    const alert = withoutUnread(billing.alert);
+    await persistWatch(deps, shop, billing, rest, alert);
+    billing.watch = rest;
+    billing.alert = alert;
+  }
   if (!Number.isSafeInteger(usage.resolutions) || usage.resolutions < 0 ||
       typeof usage.cursor !== "string" || usage.cursor.trim().length === 0 ||
       (usage.resolutions > 0 && usage.cursor === state.cursor)) {
