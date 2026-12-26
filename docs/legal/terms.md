@@ -120,7 +120,7 @@ processor**. For your own merchant account data we are an independent controller
 | Subject matter | Operating an AI support assistant on your storefront |
 | Duration | While the App is installed, plus the deletion window in §7 |
 | Nature | Storing conversations, reading order data live from Shopify, executing confirmed order actions |
-| Purpose | Answering shopper questions and performing the actions you enable |
+| Purpose | Answering shopper questions, performing the actions you enable, finding and repairing problems of the assistant, and keeping the service safe and lawful |
 | Data subjects | Your shoppers and your staff who use the App |
 | Data categories | Shopify customer identifier, order and fulfilment details, conversation content, handoff requests, staff email |
 
@@ -128,8 +128,14 @@ processor**. For your own merchant account data we are an independent controller
 
 We process shopper data only on your documented instructions — these Terms, the App's
 settings, and Shopify's mandatory privacy webhooks — unless law requires otherwise, in
-which case we inform you unless prohibited. We do not sell shopper data or use it for
-advertising, and we do not use it to train models for anyone else.
+which case we inform you unless prohibited. Your instructions include keeping the assistant working: we may
+automatically check conversations for problems, such as messages without an answer or failed connections, partly with
+an AI model of the providers below, after our software removes names, phone numbers, email addresses and card numbers
+as far as it recognises them. We note the kind of problem, the time and the conversation, never its text. Beyond that
+there is one purpose of our own: safety. To keep the service safe and lawful, we may automatically check workspace
+content and conversations for fraud, illegal use, danger to people and attacks on the service. If something is found,
+our team may read the part concerned; every such look is recorded. We do not sell shopper data or use it for
+advertising, and we do not use it to train models.
 
 ### 4. Confidentiality and security
 
