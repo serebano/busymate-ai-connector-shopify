@@ -19,7 +19,7 @@ const parked = { ...live, provisionState: "suspended", inactiveAt: new Date(), i
 const ok = () => Response.json({ result: { structuredContent: { ok: true } } });
 
 describe("parking a shop", () => {
-  beforeEach(() => { vi.resetAllMocks(); m.findUnique.mockResolvedValue(live); });
+  beforeEach(() => { vi.resetAllMocks(); m.findUnique.mockResolvedValue(live); m.updateMany.mockResolvedValue({ count: 1 }); });
   afterEach(() => vi.unstubAllGlobals());
 
   it("previews without --apply: nothing written, nothing called", async () => {
@@ -33,7 +33,7 @@ describe("parking a shop", () => {
   it("archives the workspace, keeps the token and the row, and never erases", async () => {
     const f = vi.fn(async () => ok()); vi.stubGlobal("fetch", f);
     expect(await parkShop(shop, { apply: true })).toEqual({ ok: true, done: true });
-    expect(m.updateMany).toHaveBeenCalledWith({ where: { shop }, data: { provisionState: "suspended", inactiveAt: expect.any(Date), inactiveReason: "parked" } });
+    expect(m.updateMany).toHaveBeenCalledWith({ where: { shop, OR: [{ inactiveAt: null }, { inactiveReason: "parked" }] }, data: { provisionState: "suspended", inactiveAt: expect.any(Date), inactiveReason: "parked" } });
     expect(m.cancelReingest).toHaveBeenCalledWith(shop);
     expect((f.mock.calls as unknown as [string, { body: string }][]).map(([, i]) => JSON.parse(i.body).params.name)).toEqual(["suspend_tenant"]);
     expect(m.deleteSessions).not.toHaveBeenCalled(); expect(m.deleteTenant).not.toHaveBeenCalled();
@@ -41,7 +41,7 @@ describe("parking a shop", () => {
 
   it("a failed platform half is reported and finished by a second run", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValueOnce(new Error("down")).mockResolvedValueOnce(ok()));
-    await expect(parkShop(shop, { apply: true })).rejects.toThrow("retry parked");
+    await expect(parkShop(shop, { apply: true })).rejects.toThrow("retry parking");
     m.findUnique.mockResolvedValue(parked);
     expect(await parkShop(shop, { apply: true })).toEqual({ ok: true, done: true });
   });
@@ -56,7 +56,34 @@ describe("parking a shop", () => {
   it.each([["refused", () => Promise.resolve({ ok: false, error: "refused" })], ["thrown", () => Promise.reject(new Error("thrown"))]])("a failed return is parked again (%s)", async (reason, provision) => {
     m.findUnique.mockResolvedValue(parked); m.provision.mockImplementation(provision);
     expect(await unparkShop(shop, { apply: true })).toEqual({ ok: false, done: false, reason });
-    expect(m.updateMany).toHaveBeenLastCalledWith({ where: { shop }, data: { inactiveAt: expect.any(Date), inactiveReason: "parked" } });
+    expect(m.updateMany).toHaveBeenLastCalledWith({ where: { shop, inactiveAt: null }, data: { inactiveAt: expect.any(Date), inactiveReason: "parked" } });
+  });
+
+  /** A row in memory that honours the conditions, so an uninstall can land between check and write. */
+  const table = (row: Record<string, unknown>) => {
+    m.findUnique.mockImplementation(async () => ({ ...row }));
+    m.updateMany.mockImplementation(async ({ where, data }: { where: { inactiveAt?: null; inactiveReason?: string; OR?: object[] }; data: object }) => {
+      const fits = (w: { inactiveAt?: null; inactiveReason?: string }) => (!("inactiveAt" in w) || row.inactiveAt === null) && (!("inactiveReason" in w) || row.inactiveReason === w.inactiveReason);
+      if (!fits(where) || (where.OR && !where.OR.some(fits))) return { count: 0 };
+      Object.assign(row, data); return { count: 1 };
+    });
+    return row;
+  };
+  const uninstalled = { provisionState: "suspended", inactiveAt: new Date(), inactiveReason: "uninstalled" };
+
+  it("an uninstall between the check and the mark wins: nothing is called", async () => {
+    const f = vi.fn(async () => ok()); vi.stubGlobal("fetch", f);
+    const row = table({ ...live });
+    m.findUnique.mockImplementationOnce(async () => { const seen = { ...row }; Object.assign(row, uninstalled); return seen; });
+    expect(await parkShop(shop, { apply: true })).toEqual({ ok: false, done: false, reason: "uninstalled meanwhile" });
+    expect(row.inactiveReason).toBe("uninstalled"); expect(f).not.toHaveBeenCalled(); expect(m.cancelReingest).not.toHaveBeenCalled();
+  });
+
+  it("an uninstall during a failing return stays an uninstall", async () => {
+    const row = table({ ...parked });
+    m.provision.mockImplementation(async () => { Object.assign(row, uninstalled); return { ok: false, error: "refused" }; });
+    expect((await unparkShop(shop, { apply: true })).ok).toBe(false);
+    expect(row.inactiveReason).toBe("uninstalled");
   });
 
   it("refuses what is not ours to park or wake", () => {

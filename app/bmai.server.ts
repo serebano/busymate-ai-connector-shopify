@@ -445,18 +445,22 @@ export async function onAppUninstalled(shop: string): Promise<void> {
  * Stop a shop: row first, platform second. Marking it suspended + INACTIVE first (#52)
  * stops retraining, metering and health even when the platform half fails; the caller
  * then runs the whole step again. `between` runs after the row is marked.
+ * An uninstall always wins; parking only marks a row that is live or already parked, and
+ * answers false, with nothing called, when an uninstall got there first.
  */
-async function stopShop(shop: string, reason: string, between?: () => Promise<unknown>): Promise<void> {
+async function stopShop(shop: string, reason: "uninstalled" | typeof PARKED, between: () => Promise<unknown>): Promise<boolean> {
   const row = await prisma.shopTenant.findUnique({ where: { shop } });
-  await prisma.shopTenant.updateMany({
-    where: { shop },
+  const marked = await prisma.shopTenant.updateMany({
+    where: reason === PARKED ? { shop, OR: [{ inactiveAt: null }, { inactiveReason: PARKED }] } : { shop },
     data: { provisionState: "suspended", inactiveAt: new Date(), inactiveReason: reason },
   });
-  await between?.();
+  if (reason === PARKED && marked.count === 0) return false;
+  await between();
   if (row?.bmaiTenantId) {
     const result = await callMcpTool("suspend_tenant", { ...proofArgs(shopProof(shop)), confirm: true });
-    if (!result.ok) throw new Error(`Platform tenant suspension failed; retry ${reason === "uninstalled" ? "uninstall" : reason}`);
+    if (!result.ok) throw new Error(`Platform tenant suspension failed; retry ${reason === "uninstalled" ? "uninstall" : "parking"}`);
   }
+  return true;
 }
 
 const PARK_SELECT = { provisionState: true, bmaiTenantId: true, inactiveAt: true, inactiveReason: true, billing: { select: { plan: true, status: true } } } as const;
@@ -467,8 +471,8 @@ export async function parkShop(shop: string, opts: { withPlan?: boolean; apply?:
   if (refusal) return { ok: false, done: false, reason: refusal };
   if (!opts.apply) return { ok: true, done: false };
   const { cancelReingest } = await import("./lib/ingest");
-  await stopShop(shop, PARKED, () => cancelReingest(shop));
-  return { ok: true, done: true };
+  const stopped = await stopShop(shop, PARKED, () => cancelReingest(shop));
+  return stopped ? { ok: true, done: true } : { ok: false, done: false, reason: "uninstalled meanwhile" };
 }
 
 /** Bring a parked shop back: provisioning reactivates the archived workspace. */
@@ -480,8 +484,8 @@ export async function unparkShop(shop: string, opts: { apply?: boolean } = {}): 
   await prisma.shopTenant.updateMany({ where: { shop, inactiveReason: PARKED }, data: { inactiveAt: null, inactiveReason: null } });
   const error = await reprovisionShop(shop).then((out) => (out.ok ? null : out.error ?? "provisioning failed"), (err) => (err instanceof Error ? err.message : String(err)));
   if (error === null) return { ok: true, done: true };
-  // Parked again, so a failed return never leaves a broken shop in the counts; run it again.
-  await prisma.shopTenant.updateMany({ where: { shop }, data: { inactiveAt: new Date(), inactiveReason: PARKED } });
+  // Parked again, so a failed return never leaves a broken shop in the counts; run it again. Not over an uninstall.
+  await prisma.shopTenant.updateMany({ where: { shop, inactiveAt: null }, data: { inactiveAt: new Date(), inactiveReason: PARKED } });
   return { ok: false, done: false, reason: error };
 }
 
