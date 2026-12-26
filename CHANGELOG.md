@@ -4,6 +4,15 @@ Newest first. Each entry names the app-repo commit on `main`, the Shopify app ve
 it released (Dev Dashboard → Versions) and the host build serving
 `https://store.busymate.ai`.
 
+## 2026-12-27 — park our own test shops
+
+Connector host only: no Shopify app version, no migration.
+
+- `npm run shops:park` takes a shop of ours out of every job, meter and health count and archives its
+  workspace. The app stays installed; token, row and data stay. `--back` provisions it again, and so
+  does opening the app in that shop's admin. Preview unless `--apply`; a paid plan needs `--with-plan`.
+- Never uninstall a test shop to tidy up: Shopify then sends `shop/redact` and the workspace is erased.
+
 ## 2026-12-26 — all processes share one access token
 
 Connector host only: no Shopify app version. One additive migration

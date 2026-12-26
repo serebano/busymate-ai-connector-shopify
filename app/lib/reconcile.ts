@@ -71,7 +71,7 @@ export function planReconcile(
   reads: ReconcileReads,
   opts: { reprovisionUnverified?: boolean } = {},
 ): ReconcilePlan {
-  if (row.provisionState === "suspended") return { verdict: "uninstalled", action: "none", reason: "the app is uninstalled — never touched" };
+  if (row.provisionState === "suspended") return { verdict: "uninstalled", action: "none", reason: "the app is uninstalled, or the shop is parked — never touched" };
   if (row.inactiveAt) return { verdict: "inactive", action: "none", reason: "the store is inactive (uninstalled or deleted on Shopify) — never touched" };
   if (row.provisionState === "error") return { verdict: "failed-install", action: "reprovision", reason: "the last provisioning run failed" };
   if (row.provisionState !== "published" || !row.bmaiTenantId) return { verdict: "not-published", action: "none", reason: `provisionState=${row.provisionState ?? "none"}` };

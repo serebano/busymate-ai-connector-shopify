@@ -27,6 +27,7 @@
     "kb:retrain": "tsx scripts/retrain-shops.ts",
     "kb:freshness": "tsx scripts/kb-freshness.ts",
     "tenants:reconcile": "tsx scripts/reconcile-tenants.ts",
+    "shops:park": "tsx scripts/park-shops.ts",
     "prisma": "prisma",
     "setup": "prisma generate && prisma migrate deploy",
     "db:migrate": "prisma migrate deploy",
