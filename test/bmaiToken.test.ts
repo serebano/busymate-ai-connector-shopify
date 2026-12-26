@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createTokenProvider, BmaiCredentialError, type StoredRefresh, type TokenStore } from "../app/lib/bmaiToken";
+import { createTokenProvider, BmaiCredentialError, RENEWAL_REFUSED, RENEWAL_TEMPORARY, type StoredRefresh, type TokenStore } from "../app/lib/bmaiToken";
 
 // The durable provisioning credential: a rotating OAuth refresh token minted into a
 // short-lived access token, cached until near-expiry, with each rotation persisted.
@@ -16,6 +16,87 @@ function memStore(initial: StoredRefresh | null = null): TokenStore & { value: S
 function tokenResponse(access: string, refresh: string, expires_in = 3600) {
   return { ok: true, status: 200, json: async () => ({ access_token: access, refresh_token: refresh, expires_in, token_type: "Bearer" }) } as unknown as Response;
 }
+
+const noSleep = async () => {};
+
+/** The platform's rotation rules, 60 s part: the just-spent token gets the identical pair again. */
+function platform(first = "refresh-1") {
+  let live = first;
+  let last: { spent: string; access: string; next: string } | null = null;
+  let n = 0;
+  const presented: string[] = [];
+  /** One entry per coming request: what goes wrong on the way. */
+  const faults: Array<"edge-502" | "timeout" | "answer-lost"> = [];
+  const fetchImpl = vi.fn(async (_url: unknown, init: RequestInit) => {
+    const token = new URLSearchParams(String(init.body)).get("refresh_token")!;
+    const fault = faults.shift();
+    if (fault === "edge-502") return { ok: false, status: 502, json: async () => { throw new Error("html"); } } as unknown as Response;
+    if (fault === "timeout") throw new DOMException("timed out", "TimeoutError");
+    presented.push(token);
+    if (token === live) {
+      n++;
+      last = { spent: token, access: `access-${n}`, next: `rotated-${n}` };
+      live = last.next;
+    } else if (token !== last?.spent) {
+      return { ok: false, status: 400, json: async () => ({ error: "invalid_grant", error_description: "secret detail" }) } as unknown as Response;
+    }
+    if (fault === "answer-lost") throw new TypeError("terminated");
+    return tokenResponse(last!.access, last!.next);
+  });
+  return { fetchImpl: fetchImpl as unknown as typeof fetch, calls: fetchImpl, presented, faults, revoke: () => { live = "none"; last = null; }, get live() { return live; } };
+}
+
+describe("an interrupted renewal heals by itself", () => {
+  const make = (srv: ReturnType<typeof platform>, store: TokenStore, clock = { t: 0 }) => ({
+    clock,
+    p: createTokenProvider({ mcpUrl: "https://busymate.ai/mcp", store, fetchImpl: srv.fetchImpl, sleep: noSleep, now: () => clock.t }),
+  });
+
+  it.each(["edge-502", "timeout", "answer-lost"] as const)("one %s is bridged inside the same call", async (fault) => {
+    const srv = platform();
+    srv.faults.push(fault);
+    const store = memStore({ clientId: "cid", refreshToken: "refresh-1" });
+    expect(await make(srv, store).p.getAccessToken()).toBe("access-1");
+    expect(store.value?.refreshToken).toBe(srv.live);
+  });
+
+  it("a dead edge gets three requests, then quiet; the next try after the pause works", async () => {
+    const srv = platform();
+    srv.faults.push("edge-502", "edge-502", "edge-502");
+    const store = memStore({ clientId: "cid", refreshToken: "refresh-1" });
+    const { p, clock } = make(srv, store);
+    await expect(p.getAccessToken()).rejects.toMatchObject({ kind: "temporary", message: RENEWAL_TEMPORARY });
+    for (let i = 0; i < 40; i++) await expect(p.getAccessToken()).rejects.toThrow(RENEWAL_TEMPORARY);
+    expect(srv.calls).toHaveBeenCalledTimes(3);
+    clock.t += 10_000;
+    expect(await p.getAccessToken()).toBe("access-1");
+  });
+
+  it("the pause doubles and stops at 60 s", async () => {
+    const srv = platform();
+    srv.faults.push(...Array<"edge-502">(3 * 6).fill("edge-502"));
+    const { p, clock } = make(srv, memStore({ clientId: "cid", refreshToken: "refresh-1" }));
+    for (const pause of [10, 20, 40, 60, 60, 60]) {
+      await expect(p.getAccessToken()).rejects.toThrow(RENEWAL_TEMPORARY);
+      const before = srv.calls.mock.calls.length;
+      clock.t += pause * 1000 - 1;
+      await expect(p.getAccessToken()).rejects.toThrow(RENEWAL_TEMPORARY);
+      expect(srv.calls).toHaveBeenCalledTimes(before);
+      clock.t += 1;
+    }
+    expect(await p.getAccessToken()).toBe("access-1");
+  });
+
+  it("a refused token is recorded, asked once, and says what to do without the server's detail", async () => {
+    const srv = platform();
+    srv.revoke();
+    const store = memStore({ clientId: "cid", refreshToken: "refresh-1" });
+    store.markRefused = vi.fn(async () => {});
+    await expect(make(srv, store).p.getAccessToken()).rejects.toMatchObject({ kind: "refused", message: RENEWAL_REFUSED });
+    expect(srv.calls).toHaveBeenCalledTimes(1);
+    expect(store.markRefused).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("bmai durable token provider", () => {
   it("mints via refresh_token grant, caches until near expiry, then re-refreshes", async () => {
@@ -111,7 +192,7 @@ describe("bmai durable token provider", () => {
     const store = memStore({ clientId: "cid", refreshToken: "consumed-after-grant" });
     const save = vi.spyOn(store, "save");
     const fetchImpl = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ access_token: "must-not-escape", refresh_token: refreshToken }) }) as Response);
-    const p = createTokenProvider({ mcpUrl: "https://busymate.ai/mcp", store, fetchImpl });
+    const p = createTokenProvider({ mcpUrl: "https://busymate.ai/mcp", store, fetchImpl, sleep: noSleep });
     await expect(p.getAccessToken()).rejects.toBeInstanceOf(BmaiCredentialError);
     expect(save).not.toHaveBeenCalled();
   });
@@ -127,15 +208,22 @@ describe("bmai durable token provider", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["save", "commit"])("withholds access and avoids replay after a %s failure", async (failure) => {
+  it.each(["save", "commit"])("withholds access after a %s failure and heals on the next try", async (failure) => {
+    const srv = platform();
+    let t = 0;
+    let broken = true;
     const store = memStore({ clientId: "cid", refreshToken: "refresh-1" });
-    if (failure === "save") store.save = async () => { throw new Error("save unavailable"); };
-    else store.withLock = async (run) => { await run(store); throw new Error("commit unavailable"); };
-    const fetchImpl = vi.fn(async () => tokenResponse("must-not-escape", "refresh-2"));
-    const p = createTokenProvider({ mcpUrl: "https://busymate.ai/mcp", store, fetchImpl: fetchImpl as typeof fetch });
-    await expect(p.getAccessToken()).rejects.toThrow("could not be saved");
-    await expect(p.getAccessToken()).rejects.toThrow("could not be saved");
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const save = store.save;
+    if (failure === "save") store.save = async (v) => { if (broken) throw new Error("save unavailable"); await save(v); };
+    else store.withLock = async (run) => { const out = await run(store); if (broken) throw new Error("commit unavailable"); return out; };
+    const p = createTokenProvider({ mcpUrl: "https://busymate.ai/mcp", store, fetchImpl: srv.fetchImpl, sleep: noSleep, now: () => t });
+    await expect(p.getAccessToken()).rejects.toThrow(RENEWAL_TEMPORARY);
+    expect(srv.presented).toEqual(["refresh-1"]);
+    broken = false;
+    t += 10_000;
+    // save: the same token gets the same pair. commit: the saved successor is used.
+    expect(await p.getAccessToken()).toBe(failure === "save" ? "access-1" : "access-2");
+    expect(store.value?.refreshToken).toBe(srv.live);
   });
 
   it("falls back to a static bootstrap token when no refresh creds are set", async () => {
@@ -177,18 +265,20 @@ describe("bmai durable token provider", () => {
 
   it("a failed in-flight refresh rejects every waiter and clears the slot for a retry", async () => {
     let n = 0;
-    const fetchImpl = vi.fn(async () => (++n === 1
+    let t = 0;
+    const fetchImpl = vi.fn(async () => (++n <= 3
       ? ({ ok: false, status: 503, json: async () => ({ error: "temporarily_unavailable" }) } as unknown as Response)
       : tokenResponse("access-ok", "refresh-2")));
     const p = createTokenProvider({
       mcpUrl: "https://busymate.ai/mcp", seedClientId: "cid", seedRefreshToken: "refresh-1",
-      fetchImpl: fetchImpl as unknown as typeof fetch, now: () => 0,
+      fetchImpl: fetchImpl as unknown as typeof fetch, now: () => t, sleep: noSleep,
     });
     const results = await Promise.allSettled([p.getAccessToken(), p.getAccessToken(), p.getAccessToken()]);
     expect(results.every((r) => r.status === "rejected" && r.reason instanceof BmaiCredentialError)).toBe(true);
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    t += 10_000;
     expect(await p.getAccessToken()).toBe("access-ok");
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
   });
 
   it("invalidate(staleToken) keeps a FRESHER cached token another caller already minted", async () => {

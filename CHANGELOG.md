@@ -4,6 +4,19 @@ Newest first. Each entry names the app-repo commit on `main`, the Shopify app ve
 it released (Dev Dashboard → Versions) and the host build serving
 `https://store.busymate.ai`.
 
+## 2026-12-26 — an interrupted credential renewal heals by itself
+
+Connector host only: no Shopify app version, no extension or config change. One additive
+migration (`20261226150000_credential_refused`), applied BEFORE the new image starts.
+
+- On 2026-12-07 our edge answered one token renewal with 502. The app kept the attempt marker and
+  refused every later renewal, so new setups, training and the usage meter failed until a person
+  stepped in (Shopify review, requirement 2.1.1).
+- The next renewal now takes the marker over and repeats it with the same stored token (SETUP.md §4).
+  A refused token is recorded once and never presented again. `GET /api/setup/health` shows both.
+- Tests: `test/bmaiToken.test.ts`, `test/bmaiToken.postgres.test.ts` (real processes, killed mid-renewal),
+  `test/setupHealth.test.ts`.
+
 ## 2026-11-29 — one install, one workspace: the plan report never provisions
 
 Connector host only: no Shopify app version, no extension or config change, no migration.
