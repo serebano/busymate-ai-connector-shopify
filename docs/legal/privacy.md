@@ -10,7 +10,7 @@
 
 # Busymate AI for Shopify — Privacy Policy
 
-**Effective date:** August 29, 2026 (updated November 26, 2026)
+**Effective date:** August 29, 2026 (updated December 27, 2026)
 
 This policy explains what data the **Busymate AI for Shopify** app ("the App", "we")
 collects, why, how long we keep it, and the rights you have. It covers two groups of
