@@ -39,9 +39,9 @@ describe("app/shopify.server.ts", () => {
 
 describe("package.json", () => {
   it("pins the consistent Shopify library set and permits only the scoped Prisma config patch", () => {
-    expect(pkg.dependencies["@shopify/shopify-app-react-router"]).toBe("2.1.0");
-    expect(pkg.dependencies["@shopify/shopify-app-session-storage-prisma"]).toBe("10.0.1");
-    expect(pkg.dependencies["@shopify/shopify-api"]).toBe("14.0.1");
+    expect(pkg.dependencies["@shopify/shopify-app-react-router"]).toBe("4.0.8");
+    expect(pkg.dependencies["@shopify/shopify-app-session-storage-prisma"]).toBe("11.0.8");
+    expect(pkg.dependencies["@shopify/shopify-api"]).toBe("15.2.0");
     // Keep Shopify's own graph native; #1388's independently tested config
     // merger and the effect ReDoS fix (GHSA effect <=3.22.0, prisma CLI only; see
     // test/depsFloor.test.ts) are the sole approved exceptions, restricted to their
