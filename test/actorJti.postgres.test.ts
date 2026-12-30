@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { PrismaClient } from "@prisma/client";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { jtiStoreOver } from "../app/mcp/jtiStore";
 
 const databaseUrl = process.env.SHOPIFY_TOKEN_TEST_DATABASE_URL;
@@ -49,8 +49,10 @@ describe.skipIf(!databaseUrl)("ActorJti single-use store across replicas (Postgr
     await a.$executeRawUnsafe(`INSERT INTO "ActorJti" ("key","expiresAt") VALUES ('dead', now() - interval '1 minute')`);
     const sweeping = jtiStoreOver(a, () => 0);
     expect(await sweeping("v3:t:c:fresh", exp)).toBe(true);
-    await new Promise((r) => setTimeout(r, 100));
-    const left = await a.$queryRawUnsafe<{ n: bigint }[]>(`SELECT count(*) AS n FROM "ActorJti" WHERE "key" = 'dead'`);
-    expect(Number(left[0].n)).toBe(0);
+    // The sweep runs behind the answer: wait for its result, not for a fixed time (a busy runner needs longer).
+    await vi.waitFor(async () => {
+      const left = await a.$queryRawUnsafe<{ n: bigint }[]>(`SELECT count(*) AS n FROM "ActorJti" WHERE "key" = 'dead'`);
+      expect(Number(left[0].n)).toBe(0);
+    }, { timeout: 5_000, interval: 50 });
   });
 });

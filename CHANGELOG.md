@@ -4,9 +4,27 @@ Newest first. Each entry names the app-repo commit on `main`, the Shopify app ve
 it released (Dev Dashboard → Versions) and the host build serving
 `https://store.busymate.ai`.
 
-## 2026-12-26 — Shopify packages updated
+## 2026-12-30 — Shopify packages updated
 
 Connector host only: no Shopify app version, no migration.
+
+## 2026-12-30 — an address change never drops or keeps a line silently
+
+Connector host only: no Shopify app version, no migration. Afterwards the connectors that stored the
+old tool description have to be reconnected and published.
+
+- A new street cleared the apartment, company and phone when the assistant left them out (#161). Now
+  nothing is written until each is stated: a value, or empty to remove it. Lines left out of a smaller
+  change (a city with its postal code) stay. The order's old address is not read for this.
+
+## 2026-12-27 — park our own test shops
+
+Connector host only: no Shopify app version, no migration.
+
+- `npm run shops:park` takes a shop of ours out of every job, meter and health count and archives its
+  workspace. The app stays installed; token, row and data stay. `--back` provisions it again, and so
+  does opening the app in that shop's admin. Preview unless `--apply`; a paid plan needs `--with-plan`.
+- Never uninstall a test shop to tidy up: Shopify then sends `shop/redact` and the workspace is erased.
 
 ## 2026-12-26 — all processes share one access token
 

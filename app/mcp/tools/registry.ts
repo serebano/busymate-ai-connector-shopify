@@ -13,7 +13,7 @@
 import type { ToolContext, ToolResult } from "./types";
 import { searchProducts, getProduct, listCollections } from "./products";
 import { getOrderStatus, trackFulfillment, listMyOrders } from "./orders";
-import { cancelOrder, updateShippingAddress } from "./returns";
+import { ADDRESS_LINES_NEEDED, cancelOrder, updateShippingAddress } from "./returns";
 
 export type Tier = "public" | "identified" | "delegated";
 
@@ -96,7 +96,7 @@ export const TOOLS: ToolDef[] = [
   // ── delegated + confirm (writes; exactly the two proven + listed: cancel, address) ──
   {
     name: "update_shipping_address",
-    description: "Replace the shipping address on an unfulfilled order (confirm required). The address is replaced as a whole: send every line the shopper wants to keep (apartment, company, phone); any of address2, company and phone left out is cleared.",
+    description: "Change the shipping address on an unfulfilled order (confirm required). Lines you leave out are not changed, the state or province and the country included. State a city and its postal code together. For a new street, or to remove a line, state street, city, postal code, apartment, company and phone: a value, or empty to remove the apartment, company or phone. Ask the shopper when you don't know.",
     tier: "delegated",
     confirm: true,
     adminOnly: false,
@@ -107,23 +107,24 @@ export const TOOLS: ToolDef[] = [
         // model sent was rejected by input validation ("tool rejected the input twice") and
         // a signed-in shopper could never change an address. Spell out the Shopify
         // MailingAddressInput fields the handler copies (returns.ts ADDRESS_FIELDS).
-        address: obj(
-          {
-            address1: str("Street address"),
-            address2: str("Apartment, suite, etc."),
-            city: str("City"),
-            company: str("Company"),
+        address: {
+          ...obj({
+            address1: { ...str("Street address"), title: "Street" },
+            address2: { ...str("Apartment, suite, etc. Empty removes it."), title: "Apartment" },
+            city: { ...str("City"), title: "City" },
+            company: { ...str("Company. Empty removes it."), title: "Company" },
             country: str("Country name"),
             countryCode: str("ISO 3166-1 alpha-2 country code, e.g. US"),
             firstName: str("Recipient first name"),
             lastName: str("Recipient last name"),
-            phone: str("Phone"),
+            phone: { ...str("Phone. Empty removes it."), title: "Phone" },
             province: str("State/province name"),
             provinceCode: str("State/province code, e.g. IL"),
-            zip: str("Postal/ZIP code"),
-          },
-          ["address1", "city", "zip"],
-        ),
+            zip: { ...str("Postal/ZIP code"), title: "Postal code" },
+          }),
+          // A new street needs the other lines too: asked before the approval card, not refused after it.
+          dependentRequired: ADDRESS_LINES_NEEDED,
+        },
       },
       ["order_number", "address"],
     ),
