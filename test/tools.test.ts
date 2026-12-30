@@ -171,7 +171,7 @@ describe("#2624 — update_shipping_address accepts a real address", () => {
     const schema = toolByName("update_shipping_address")!.inputSchema as { properties: { address: { properties: Record<string, unknown>; required: string[] } } };
     const props = Object.keys(schema.properties.address.properties);
     for (const k of ["address1", "address2", "city", "country", "countryCode", "province", "provinceCode", "zip"]) expect(props).toContain(k);
-    // Only the city may change (#161); the handler asks for what a new street leaves open.
+    // A part of the address may change alone (#161); the handler asks for what a new street leaves open.
     expect(schema.properties.address.required ?? []).toEqual([]);
   });
 });
@@ -236,13 +236,13 @@ describe("update_shipping_address never drops or keeps a line silently (#161)", 
     expect(sent).toEqual([]);
     expect(result.isError).toBe(true);
     expect(text(result)).toContain("Nothing was changed on #1001 yet");
-    expect(text(result)).toContain("ask the shopper about: apartment, company, phone.");
+    expect(text(result)).toContain("Ask the shopper about: apartment, company, phone.");
   });
 
   it("asks only for the lines that are missing, the city and postal code included", async () => {
     const { result, sent } = await change({ address1: "48 Oak Avenue", address2: "4", phone: "" });
     expect(sent).toEqual([]);
-    expect(text(result)).toContain("ask the shopper about: city, postal code, company.");
+    expect(text(result)).toContain("Ask the shopper about: city, postal code, company.");
   });
 
   it("the same with apartment 4 stated: kept", async () => {
@@ -256,15 +256,30 @@ describe("update_shipping_address never drops or keeps a line silently (#161)", 
   });
 
   it("only the city changes: apartment, company and phone stay", async () => {
-    const { result, sent } = await change({ city: "Tacoma" });
+    const { result, sent } = await change({ city: "Tacoma", zip: "98402" });
     expect(result.isError).toBeFalsy();
-    expect(sent).toEqual([{ city: "Tacoma" }]);
+    expect(sent).toEqual([{ city: "Tacoma", zip: "98402" }]);
+  });
+
+  it.each([
+    ["city without its postal code", { city: "Tacoma" }, "postal code"],
+    ["postal code without its city", { zip: "98402" }, "city"],
+  ])("a new %s: asked, nothing written", async (_name, address, missing) => {
+    const { result, sent } = await change(address);
+    expect(sent).toEqual([]);
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain(`Ask the shopper about: ${missing}.`);
+  });
+
+  it("the question says that a state or country left out stays", async () => {
+    const { result } = await change(street);
+    expect(text(result)).toContain("Ask about the state or province and the country too");
   });
 
   it("removing only the apartment needs the whole address, so that the approval card shows it", async () => {
     const { result, sent } = await change({ address2: "" });
     expect(sent).toEqual([]);
-    expect(text(result)).toContain("ask the shopper about: street, city, postal code, company, phone.");
+    expect(text(result)).toContain("Ask the shopper about: street, city, postal code, company, phone.");
   });
 
   it("the saved address equals the one the shopper approved", async () => {

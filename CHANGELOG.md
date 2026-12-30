@@ -11,7 +11,7 @@ old tool description have to be reconnected and published.
 
 - A new street cleared the apartment, company and phone when the assistant left them out (#161). Now
   nothing is written until each is stated: a value, or empty to remove it. Lines left out of a smaller
-  change (only the city) stay. The order's old address is not read for this.
+  change (a city with its postal code) stay. The order's old address is not read for this.
 
 ## 2026-12-27 — park our own test shops
 

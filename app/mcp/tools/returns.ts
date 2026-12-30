@@ -118,8 +118,11 @@ function mailingAddressInput(raw: unknown): Record<string, unknown> | null {
  * leaves empty lines out, so a removal needs the whole address to be seen there.
  */
 function unstatedLines(address: Record<string, unknown>): string[] {
-  if (!address.address1 && !Object.values(address).includes("")) return [];
-  return (["address1", "city", "zip", ...CLEARABLE_FIELDS] as const).filter((k) => address[k] === undefined).map((k) => LINE_NAMES[k]);
+  const whole = Boolean(address.address1) || Object.values(address).includes("");
+  // A city and its postal code only change together: one alone would keep the other's old value.
+  const place = address.city !== undefined || address.zip !== undefined;
+  const needed = whole ? (["address1", "city", "zip", ...CLEARABLE_FIELDS] as const) : place ? (["city", "zip"] as const) : [];
+  return needed.filter((k) => address[k] === undefined).map((k) => LINE_NAMES[k]);
 }
 
 export async function updateShippingAddress(
@@ -141,7 +144,7 @@ export async function updateShippingAddress(
   const unstated = unstatedLines(shippingAddress);
   if (unstated.length) {
     return errorResult(
-      `Nothing was changed on ${order.name} yet. For a new street, or to remove a line, ask the shopper about: ${unstated.join(", ")}. Then call again with every line stated: a value, or empty to remove the apartment, company or phone.`,
+      `Nothing was changed on ${order.name} yet. Ask the shopper about: ${unstated.join(", ")}. Ask about the state or province and the country too if they may differ: left out, the old ones stay. Then call again with these lines stated: a value, or empty to remove the apartment, company or phone.`,
     );
   }
 

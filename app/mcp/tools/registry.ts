@@ -96,7 +96,7 @@ export const TOOLS: ToolDef[] = [
   // ── delegated + confirm (writes; exactly the two proven + listed: cancel, address) ──
   {
     name: "update_shipping_address",
-    description: "Change the shipping address on an unfulfilled order (confirm required). Lines you leave out are not changed. For a new street, or to remove a line, state street, city, postal code, apartment, company and phone: a value, or empty to remove the apartment, company or phone. Ask the shopper when you don't know.",
+    description: "Change the shipping address on an unfulfilled order (confirm required). Lines you leave out are not changed, the state or province and the country included. State a city and its postal code together. For a new street, or to remove a line, state street, city, postal code, apartment, company and phone: a value, or empty to remove the apartment, company or phone. Ask the shopper when you don't know.",
     tier: "delegated",
     confirm: true,
     adminOnly: false,
