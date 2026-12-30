@@ -174,6 +174,14 @@ describe("#2624 — update_shipping_address accepts a real address", () => {
     // A part of the address may change alone (#161); the handler asks for what a new street leaves open.
     expect(schema.properties.address.required ?? []).toEqual([]);
   });
+
+  it("the schema says which lines another line makes necessary, so they are asked for before the card (src#12129)", async () => {
+    const { toolByName } = await import("../app/mcp/tools/registry");
+    const tool = toolByName("update_shipping_address")!;
+    const { address } = (tool.inputSchema as { properties: { address: { properties: Record<string, { title?: string }>; dependentRequired: Record<string, string[]> } } }).properties;
+    expect(address.dependentRequired).toEqual({ address1: ["city", "zip", "address2", "company", "phone"], city: ["zip"], zip: ["city"] });
+    for (const line of ["address1", ...address.dependentRequired.address1]) expect(address.properties[line].title).toBeTruthy();
+  });
 });
 
 // Shopify dev dashboard action item (2026-10-26): orderUpdate (shipping address) was
