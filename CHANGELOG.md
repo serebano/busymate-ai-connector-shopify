@@ -4,6 +4,15 @@ Newest first. Each entry names the app-repo commit on `main`, the Shopify app ve
 it released (Dev Dashboard → Versions) and the host build serving
 `https://store.busymate.ai`.
 
+## 2026-12-30 — an address change never drops or keeps a line silently
+
+Connector host only: no Shopify app version, no migration. Afterwards the connectors that stored the
+old tool description have to be reconnected and published.
+
+- A new street cleared the apartment, company and phone when the assistant left them out (#161). Now
+  nothing is written until each is stated: a value, or empty to remove it. Lines left out of a smaller
+  change (a city with its postal code) stay. The order's old address is not read for this.
+
 ## 2026-12-27 — park our own test shops
 
 Connector host only: no Shopify app version, no migration.

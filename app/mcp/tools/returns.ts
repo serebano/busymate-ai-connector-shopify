@@ -91,28 +91,39 @@ const ADDRESS_FIELDS = [
   "zip",
 ] as const;
 
+const CLEARABLE_FIELDS = ["address2", "company", "phone"] as const;
+const LINE_NAMES = { address1: "street", address2: "apartment", company: "company", phone: "phone", city: "city", zip: "postal code" } as const;
+
+/**
+ * The address lines to save, exactly as the call states them. Shopify's orderUpdate keeps
+ * every line it is not sent, so a line left out here is not changed. The apartment line, the
+ * company and the phone are removed only by an explicit empty value.
+ */
 function mailingAddressInput(raw: unknown): Record<string, unknown> | null {
   if (!raw || typeof raw !== "object") return null;
   const src = raw as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   for (const k of ADDRESS_FIELDS) {
-    if (src[k] != null && src[k] !== "") out[k] = src[k];
+    const value = typeof src[k] === "string" ? src[k].trim() : src[k];
+    if (value != null && value !== "") out[k] = value;
+    else if (value !== undefined && (CLEARABLE_FIELDS as readonly string[]).includes(k)) out[k] = "";
   }
-  if (!Object.keys(out).length) return null;
-  // Full replacement (D10, review2 2026-11-26): Shopify's orderUpdate keeps every address
-  // field it is not sent, so a new street address that leaves out the apartment line, the
-  // company or the phone silently kept the previous ones ("Apt 4" survived while the
-  // assistant said it was cleared). A new street address replaces the whole address:
-  // these three fields are sent as "" (the empty string clears a MailingAddressInput
-  // field) unless the shopper gave them. The Approve card shows the complete address, so
-  // it now matches exactly what is saved.
-  if (out.address1) {
-    for (const k of CLEARABLE_FIELDS) if (out[k] === undefined) out[k] = "";
-  }
-  return out;
+  return Object.keys(out).length ? out : null;
 }
 
-const CLEARABLE_FIELDS = ["address2", "company", "phone"] as const;
+/**
+ * What a new street, or removing a line, leaves open. Both silent answers are wrong: keeping sends the parcel to
+ * the old "Apt 4", clearing loses it (#161). The order's own lines are not read for this:
+ * the shopper is asked, and nothing is written until every line is stated. The approval card
+ * leaves empty lines out, so a removal needs the whole address to be seen there.
+ */
+function unstatedLines(address: Record<string, unknown>): string[] {
+  const whole = Boolean(address.address1) || Object.values(address).includes("");
+  // A city and its postal code only change together: one alone would keep the other's old value.
+  const place = address.city !== undefined || address.zip !== undefined;
+  const needed = whole ? (["address1", "city", "zip", ...CLEARABLE_FIELDS] as const) : place ? (["city", "zip"] as const) : [];
+  return needed.filter((k) => address[k] === undefined).map((k) => LINE_NAMES[k]);
+}
 
 export async function updateShippingAddress(
   args: Record<string, unknown>,
@@ -129,6 +140,12 @@ export async function updateShippingAddress(
   const shippingAddress = mailingAddressInput(args.address);
   if (!shippingAddress) {
     return errorResult("Give me the new shipping address (street, city, postal code, country) and I'll update it.");
+  }
+  const unstated = unstatedLines(shippingAddress);
+  if (unstated.length) {
+    return errorResult(
+      `Nothing was changed on ${order.name} yet. Ask the shopper about: ${unstated.join(", ")}. Ask about the state or province and the country too if they may differ: left out, the old ones stay. Then call again with these lines stated: a value, or empty to remove the apartment, company or phone.`,
+    );
   }
 
   // Shopify dev dashboard action item (2026-10-26): `orderUpdate` with a shipping
