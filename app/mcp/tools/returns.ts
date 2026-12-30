@@ -112,17 +112,28 @@ function mailingAddressInput(raw: unknown): Record<string, unknown> | null {
 }
 
 /**
+ * Which address lines another line makes necessary (JSON Schema `dependentRequired`). The tool's schema carries
+ * it, so the assistant asks for them BEFORE the approval card (busymate-ai-src#12129); the check below repeats it.
+ * A city and its postal code only change together: one alone would keep the other's old value.
+ */
+export const ADDRESS_LINES_NEEDED = {
+  address1: ["city", "zip", ...CLEARABLE_FIELDS],
+  city: ["zip"],
+  zip: ["city"],
+} as const;
+
+/**
  * What a new street, or removing a line, leaves open. Both silent answers are wrong: keeping sends the parcel to
  * the old "Apt 4", clearing loses it (#161). The order's own lines are not read for this:
  * the shopper is asked, and nothing is written until every line is stated. The approval card
  * leaves empty lines out, so a removal needs the whole address to be seen there.
  */
 function unstatedLines(address: Record<string, unknown>): string[] {
-  const whole = Boolean(address.address1) || Object.values(address).includes("");
-  // A city and its postal code only change together: one alone would keep the other's old value.
-  const place = address.city !== undefined || address.zip !== undefined;
-  const needed = whole ? (["address1", "city", "zip", ...CLEARABLE_FIELDS] as const) : place ? (["city", "zip"] as const) : [];
-  return needed.filter((k) => address[k] === undefined).map((k) => LINE_NAMES[k]);
+  const removes = Object.values(address).includes("");
+  const needed = removes
+    ? (["address1", ...ADDRESS_LINES_NEEDED.address1] as const)
+    : (["address1", "city", "zip"] as const).filter((k) => address[k] !== undefined).flatMap((k) => ADDRESS_LINES_NEEDED[k]);
+  return [...new Set(needed)].filter((k) => address[k] === undefined).map((k) => LINE_NAMES[k]);
 }
 
 export async function updateShippingAddress(
