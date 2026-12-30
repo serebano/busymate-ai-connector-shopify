@@ -96,7 +96,7 @@ export const TOOLS: ToolDef[] = [
   // ── delegated + confirm (writes; exactly the two proven + listed: cancel, address) ──
   {
     name: "update_shipping_address",
-    description: "Replace the shipping address on an unfulfilled order (confirm required). The address is replaced as a whole: send every line the shopper wants to keep (apartment, company, phone); any of address2, company and phone left out is cleared.",
+    description: "Change the shipping address on an unfulfilled order (confirm required). Lines you leave out are not changed. For a new street, or to remove a line, state street, city, postal code, apartment, company and phone: a value, or empty to remove the apartment, company or phone. Ask the shopper when you don't know.",
     tier: "delegated",
     confirm: true,
     adminOnly: false,
@@ -110,19 +110,19 @@ export const TOOLS: ToolDef[] = [
         address: obj(
           {
             address1: str("Street address"),
-            address2: str("Apartment, suite, etc."),
+            address2: str("Apartment, suite, etc. Empty removes it."),
             city: str("City"),
-            company: str("Company"),
+            company: str("Company. Empty removes it."),
             country: str("Country name"),
             countryCode: str("ISO 3166-1 alpha-2 country code, e.g. US"),
             firstName: str("Recipient first name"),
             lastName: str("Recipient last name"),
-            phone: str("Phone"),
+            phone: str("Phone. Empty removes it."),
             province: str("State/province name"),
             provinceCode: str("State/province code, e.g. IL"),
             zip: str("Postal/ZIP code"),
           },
-          ["address1", "city", "zip"],
+          [],
         ),
       },
       ["order_number", "address"],

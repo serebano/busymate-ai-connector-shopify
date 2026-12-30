@@ -116,7 +116,7 @@ const CASES: Record<string, Record<string, unknown>> = {
   get_order_status: { order_number: "1001" },
   track_fulfillment: { order_number: "1001" },
   list_my_orders: {},
-  update_shipping_address: { order_number: "1001", address: { address1: "1 New St", city: "Denver", zip: "80014", countryCode: "US" } },
+  update_shipping_address: { order_number: "1001", address: { address1: "1 New St", address2: "", company: "", phone: "", city: "Denver", zip: "80014", countryCode: "US" } },
   cancel_order: { order_number: "1001", reason: "customer" },
 };
 
@@ -171,7 +171,8 @@ describe("#2624 — update_shipping_address accepts a real address", () => {
     const schema = toolByName("update_shipping_address")!.inputSchema as { properties: { address: { properties: Record<string, unknown>; required: string[] } } };
     const props = Object.keys(schema.properties.address.properties);
     for (const k of ["address1", "address2", "city", "country", "countryCode", "province", "provinceCode", "zip"]) expect(props).toContain(k);
-    expect(schema.properties.address.required).toEqual(["address1", "city", "zip"]);
+    // Only the city may change (#161); the handler asks for what a new street leaves open.
+    expect(schema.properties.address.required ?? []).toEqual([]);
   });
 });
 
@@ -190,7 +191,7 @@ describe("update_shipping_address runs on 2026-10 and says when the total change
     };
     return { admin: { shop: "acme.myshopify.com", graphql }, calls };
   }
-  const args = { order_number: "1001", address: { address1: "1 New St", city: "Denver", zip: "80014", countryCode: "US" } };
+  const args = { order_number: "1001", address: { address1: "1 New St", address2: "", company: "", phone: "", city: "Denver", zip: "80014", countryCode: "US" } };
 
   it("pins the address mutation to Admin API 2026-10 (and only that call)", async () => {
     const { admin, calls } = addressAdmin("58.00");
@@ -201,21 +202,79 @@ describe("update_shipping_address runs on 2026-10 and says when the total change
     expect(calls.filter((c) => !c.query.includes("OrderUpdate")).every((c) => c.opts?.apiVersion === undefined)).toBe(true);
   });
 
-  it("a new street address replaces the whole address: apartment, company and phone are cleared unless given (D10)", async () => {
-    const sent: Array<Record<string, unknown>> = [];
-    const base = addressAdmin("58.00").admin;
-    const admin = { shop: base.shop, graphql: async (q: string, v?: Record<string, unknown>, o?: { apiVersion?: string }) => { if (q.includes("OrderUpdate")) sent.push((v as { input: { shippingAddress: Record<string, unknown> } }).input.shippingAddress); return base.graphql(q, v, o); } };
-    await toolByName("update_shipping_address")!.handler({ order_number: "1001", address: { address1: "48 Oak Avenue", address2: "", city: "Seattle", zip: "98101", countryCode: "US" } }, ctx({ admin }));
-    expect(sent[0]).toEqual({ address1: "48 Oak Avenue", address2: "", company: "", phone: "", city: "Seattle", zip: "98101", countryCode: "US" });
-    await toolByName("update_shipping_address")!.handler({ order_number: "1001", address: { address1: "9 Elm St", address2: "Apt 2", city: "Seattle", zip: "98101", phone: "+12065550100" } }, ctx({ admin }));
-    expect(sent[1]).toMatchObject({ address2: "Apt 2", phone: "+12065550100", company: "" });
-  });
-
   it("tells the shopper the new total when the tax changed, and charges nothing", async () => {
     const { admin, calls } = addressAdmin("61.50");
     const r = await toolByName("update_shipping_address")!.handler(args, ctx({ admin }));
     expect(text(r)).toContain("the order total is now 61.50 USD (was 58.00 USD)");
     expect(text(r)).toContain("The store's team will follow up about the difference.");
     expect(calls.some((c) => /orderMarkAsPaid|refundCreate|orderInvoiceSend/.test(c.query))).toBe(false);
+  });
+});
+
+// #161: a shopper who changed only the street could lose the apartment, the company or the
+// phone (cleared silently), or keep the old "Apt 4" (kept silently). Now it is asked.
+describe("update_shipping_address never drops or keeps a line silently (#161)", () => {
+  async function change(address: Record<string, unknown>) {
+    const base = mockAdmin().admin;
+    const sent: Array<Record<string, unknown>> = [];
+    const queries: string[] = [];
+    const graphql = async (q: string, v?: Record<string, unknown>) => {
+      queries.push(q);
+      if (q.includes("OrderUpdate")) sent.push((v as { input: { shippingAddress: Record<string, unknown> } }).input.shippingAddress);
+      return base.graphql(q, v);
+    };
+    const result = await toolByName("update_shipping_address")!.handler(
+      { order_number: "1001", address },
+      ctx({ admin: { shop: "acme.myshopify.com", graphql } }),
+    );
+    return { result, sent, queries };
+  }
+  const street = { address1: "48 Oak Avenue", city: "Seattle", zip: "98101" };
+
+  it("order with apartment 4, change only the street: asked, nothing written", async () => {
+    const { result, sent } = await change(street);
+    expect(sent).toEqual([]);
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain("Nothing was changed on #1001 yet");
+    expect(text(result)).toContain("ask the shopper about: apartment, company, phone.");
+  });
+
+  it("asks only for the lines that are missing, the city and postal code included", async () => {
+    const { result, sent } = await change({ address1: "48 Oak Avenue", address2: "4", phone: "" });
+    expect(sent).toEqual([]);
+    expect(text(result)).toContain("ask the shopper about: city, postal code, company.");
+  });
+
+  it("the same with apartment 4 stated: kept", async () => {
+    const { sent } = await change({ ...street, address2: "4", company: "", phone: "+12065550100" });
+    expect(sent).toEqual([{ ...street, address2: "4", company: "", phone: "+12065550100" }]);
+  });
+
+  it.each([["empty", ""], ["null", null], ["blank", "  "]])("the same with an %s apartment: cleared", async (_name, address2) => {
+    const { sent } = await change({ ...street, address2, company: "", phone: "" });
+    expect(sent).toEqual([{ ...street, address2: "", company: "", phone: "" }]);
+  });
+
+  it("only the city changes: apartment, company and phone stay", async () => {
+    const { result, sent } = await change({ city: "Tacoma" });
+    expect(result.isError).toBeFalsy();
+    expect(sent).toEqual([{ city: "Tacoma" }]);
+  });
+
+  it("removing only the apartment needs the whole address, so that the approval card shows it", async () => {
+    const { result, sent } = await change({ address2: "" });
+    expect(sent).toEqual([]);
+    expect(text(result)).toContain("ask the shopper about: street, city, postal code, company, phone.");
+  });
+
+  it("the saved address equals the one the shopper approved", async () => {
+    const approved = { ...street, address2: "Apt 2", company: "Acme", phone: "+12065550100", countryCode: "US" };
+    const { sent } = await change(approved);
+    expect(sent).toEqual([approved]);
+  });
+
+  it("does not read the order's old address", async () => {
+    const { queries } = await change(street);
+    expect(queries.some((q) => /shippingAddress\s*\{/.test(q))).toBe(false);
   });
 });
