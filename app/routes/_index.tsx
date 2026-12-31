@@ -2,6 +2,7 @@ import type { LoaderFunctionArgs, MetaFunction } from "react-router";
 import { redirect, useLoaderData } from "react-router";
 import { login } from "../shopify.server";
 import { getStoreListing, storePageUrl } from "../lib/storeListing.server";
+import { BusymateMark } from "../components/BusymateMark";
 
 // Public entry: if a ?shop= is present, kick off managed install; else a splash.
 // The splash's CONTENT (name, tagline, privacy link) renders from the canonical
@@ -33,21 +34,6 @@ const DOCS_URL = "https://busymate.ai/docs";
 // no external assets. Tokens mirror the busymate.ai store page palette. The CSS
 // is a string literal at its <style> sink in LandingPage (never a variable): no
 // runtime value reaches dangerouslySetInnerHTML.
-
-// The listing icon's speech-bubble mark, inlined at wordmark size.
-function BusymateMark() {
-  return (
-    <svg width="32" height="32" viewBox="0 0 1200 1200" aria-hidden="true">
-      <path
-        d="M355 250h490a150 150 0 0 1 150 150v300a150 150 0 0 1-150 150h-300l-165 150v-150h-25a150 150 0 0 1-150-150v-300a150 150 0 0 1 150-150z"
-        fill="#3ecf8e"
-      />
-      <circle cx="470" cy="550" r="46" fill="#0b0e12" />
-      <circle cx="600" cy="550" r="46" fill="#0b0e12" />
-      <circle cx="730" cy="550" r="46" fill="#0b0e12" />
-    </svg>
-  );
-}
 
 export default function LandingPage() {
   const { listing, installUrl } = useLoaderData<typeof loader>();

@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { BusymateMark } from "../app/components/BusymateMark";
 
 /**
  * Static assets (#2110): /favicon.ico and /robots.txt were the two most
@@ -31,5 +34,26 @@ describe("public/robots.txt", () => {
   it("applies to all agents and allows the public root", () => {
     expect(txt).toMatch(/^User-agent: \*/m);
     expect(txt).toMatch(/^Allow: \/\$?$/m);
+  });
+});
+
+describe("the Busymate AI icon", () => {
+  const listing = join(__dirname, "..", "listing", "assets");
+
+  it("the listing icon is a 1200 px square PNG without transparency", () => {
+    const b = readFileSync(join(listing, "icon-1200.png"));
+    expect(b.subarray(1, 4).toString()).toBe("PNG");
+    expect([b.readUInt32BE(16), b.readUInt32BE(20)]).toEqual([1200, 1200]);
+    expect(b[25]).toBe(2); // colour type RGB: no alpha channel
+  });
+
+  it("the listing icon and the start page draw the same letters, never the old green bubble", () => {
+    const icon = readFileSync(join(listing, "icon.svg"), "utf8");
+    const mark = renderToStaticMarkup(createElement(BusymateMark));
+    const letters = (svg: string) => [...svg.matchAll(/ d="([^"]+)"/g)].map((m) => m[1]);
+    expect(letters(mark)).toHaveLength(5);
+    expect(letters(mark)).toEqual(letters(icon));
+    expect(mark).toContain('stroke="currentColor"');
+    expect((icon + mark).toLowerCase()).not.toContain("#3ecf8e");
   });
 });
