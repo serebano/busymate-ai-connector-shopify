@@ -4,6 +4,11 @@ Newest first. Each entry names the app-repo commit on `main`, the Shopify app ve
 it released (Dev Dashboard → Versions) and the host build serving
 `https://store.busymate.ai`.
 
+## 2026-12-31 — the Busymate AI icon instead of the green speech bubble
+
+Listing icon, favicon and the mark on the public start page. Connector host only: no Shopify app
+version, no migration. The listing icon itself is uploaded by hand in the Shopify dashboard.
+
 ## 2026-12-30 — Shopify packages updated
 
 Connector host only: no Shopify app version, no migration.
