@@ -160,6 +160,17 @@ billing plan, and the App Store listing assets. The exact steps are in
 **[SETUP.md](./SETUP.md)**; Built-for-Shopify compliance status is in
 **[CHECKLIST.md](./CHECKLIST.md)**.
 
+## Part of Busymate AI
+
+[Busymate AI](https://busymate.ai?utm_source=github&utm_medium=readme&utm_campaign=busymate-ai-connector-shopify) gives a business its own AI assistant. It answers customers on the website, in messaging apps, by email and inside the business's own apps, and hands over to a person when one is needed. The product itself is closed source; these are its public repositories:
+
+- **Start here:** [busymate-ai](https://github.com/serebano/busymate-ai), with what the product is, issues and discussions
+- **SDKs:** [Web](https://github.com/serebano/busymate-ai-sdk-web) · [iOS](https://github.com/serebano/busymate-ai-sdk-ios) · [Android](https://github.com/serebano/busymate-ai-sdk-android) · [macOS](https://github.com/serebano/busymate-ai-sdk-macos) · [Windows](https://github.com/serebano/busymate-ai-sdk-windows) · [Linux](https://github.com/serebano/busymate-ai-sdk-linux) · [Electron](https://github.com/serebano/busymate-ai-sdk-electron) · [Tauri](https://github.com/serebano/busymate-ai-sdk-tauri) · [Verify](https://github.com/serebano/busymate-ai-sdk-verify)
+- **Plugins for AI apps:** [Claude](https://github.com/serebano/busymate-ai-plugin-anthropic) · [ChatGPT and Codex](https://github.com/serebano/busymate-ai-plugin-openai)
+- **Integrations and apps:** **Shopify app** (this one) · [Desktop app downloads](https://github.com/serebano/busymate-ai-desktop)
+
+[Documentation](https://busymate.ai/docs?utm_source=github&utm_medium=readme&utm_campaign=busymate-ai-connector-shopify) · [SDK overview](https://busymate.ai/docs/guides/sdks?utm_source=github&utm_medium=readme&utm_campaign=busymate-ai-connector-shopify) · [Report a problem](https://github.com/serebano/busymate-ai/issues/new/choose)
+
 ## License
 
 [MIT](./LICENSE) — fork it, adapt it, ship your own.
